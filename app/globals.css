@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0e1116;
+  --color-accent: #2557d6;
+  --color-accent-light: #6ea0ff;
+  --color-muted: #6b7280;
+  --color-hair: #e5e7eb;
+  --color-wash: #f6f7f9;
+  --color-gold: #b8860b;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-inter-tight), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-serif: var(--font-instrument), Georgia, serif;
+}
+
+html { color: var(--color-ink); background: #fff; -webkit-text-size-adjust: 100%; }
+body { font-family: var(--font-sans); }
+h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+/* Instrument Serif italic is reserved for the researcher's own words */
+.mine { font-family: var(--font-serif); font-style: italic; font-size: 1.08em; }
+
+.chart svg { width: 100%; height: auto; display: block; }
+
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+textarea, input, select { font: inherit; }

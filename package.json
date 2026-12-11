@@ -1,0 +1,32 @@
+{
+  "name": "draft-day",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "backend": "uv run --project backend uvicorn app:app --app-dir backend --host 127.0.0.1 --port ${EMBED_PORT:-8787}",
+    "dev:all": "concurrently -k -n web,embed -c blue,gray \"npm:dev\" \"npm:backend\"",
+    "test": "node --test tests/*.cjs",
+    "typecheck": "tsc --noEmit",
+    "test:backend": "cd backend && uv run pytest -q"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "concurrently": "^10.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
+  }
+}
