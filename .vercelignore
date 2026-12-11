@@ -1,0 +1,10 @@
+# Not needed to build or run the deployed site (nothing is deleted from the repo).
+/sport_report.pdf
+/KICKOFF_PROMPT.md
+/docs
+/tests
+/exports
+/backend/tests
+/backend/.venv
+/backend/__pycache__
+/backend/.pytest_cache
