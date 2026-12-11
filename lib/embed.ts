@@ -57,15 +57,25 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
   };
 }
 
-export async function embedHealth(fetchImpl: typeof fetch = fetch): Promise<{ up: boolean; model?: string; foreign?: boolean }> {
-  if (embeddingsDisabled()) return { up: false };
+export interface EmbedHealth {
+  up: boolean;
+  model?: string;
+  foreign?: boolean;
+  disabled?: boolean;
+  error?: string; // why the call failed (HTTP status or error name); never contains keys
+  ms?: number;
+}
+
+export async function embedHealth(fetchImpl: typeof fetch = fetch, timeoutMs = 1500): Promise<EmbedHealth> {
+  if (embeddingsDisabled()) return { up: false, disabled: true };
+  const t0 = Date.now();
   try {
-    const res = await fetchImpl(embedEndpoint("health"), { signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return { up: false };
+    const res = await fetchImpl(embedEndpoint("health"), { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return { up: false, error: `HTTP ${res.status}`, ms: Date.now() - t0 };
     const j = (await res.json()) as { service?: string; model?: string };
-    if (j.service !== SERVICE) return { up: false, foreign: true };
-    return { up: true, model: j.model };
-  } catch {
-    return { up: false };
+    if (j.service !== SERVICE) return { up: false, foreign: true, error: "answered, but not as draft-day-embed", ms: Date.now() - t0 };
+    return { up: true, model: j.model, ms: Date.now() - t0 };
+  } catch (e) {
+    return { up: false, error: e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 160) : "failed", ms: Date.now() - t0 };
   }
 }
