@@ -22,6 +22,16 @@ const SCROLL_AFTER: Record<string, string> = {
   makePlan: "plan",
 };
 
+// The result renders a moment after the state update; retry for up to ~1.5 s until it exists.
+function scrollWhenReady(id: string, tries = 15) {
+  const el = document.getElementById(id);
+  if (el) {
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "start" }));
+    return;
+  }
+  if (tries > 0) setTimeout(() => scrollWhenReady(id, tries - 1), 100);
+}
+
 const KEY = "draftday.run.v1";
 
 export interface Status {
@@ -78,7 +88,7 @@ export default function DraftDay() {
         persist(r.json.run);
         if (action === "create") setView(1);
         const target = SCROLL_AFTER[action];
-        if (target) setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+        if (target) scrollWhenReady(target);
         return true;
       } catch {
         setError("Could not reach the Draft Day server. Is `npm run dev` running?");

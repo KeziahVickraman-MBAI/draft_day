@@ -35,6 +35,51 @@ export function chartPoints(run: Run, opts: { includeParked?: boolean } = {}): C
     .map((i) => ({ code: i.code, title: i.title, source: i.source, ...nov.points[i.id] }));
 }
 
+// ---------------------------------------------------------------- ranked view (in-app decision chart)
+
+export interface RankedRow {
+  id: string;
+  code: string;
+  title: string;
+  question: string;
+  source: Source;
+  z: number;
+}
+
+export interface Ranked {
+  rows: RankedRow[]; // Draft Day prospects and my ideas, furthest from the mean first
+  baseline: number[]; // z of every plain-AI idea (the reference distribution)
+  min: number; // axis bounds in σ
+  max: number;
+  means: Partial<Record<Source, { mean: number; n: number }>>;
+}
+
+/** Everything the in-app ranked chart needs: one row per keepable idea, sorted by σ. Parked ideas are left out. */
+export function rankedIdeas(run: Run): Ranked {
+  const nov = run.novelty;
+  const empty: Ranked = { rows: [], baseline: [], min: -2, max: 4, means: {} };
+  if (!nov) return empty;
+  const withZ = run.ideas.filter((i) => nov.points[i.id] && Number.isFinite(nov.points[i.id].z) && !i.parked);
+  const rows = withZ
+    .filter((i) => i.source !== "ai-plain")
+    .map((i) => ({ id: i.id, code: i.code, title: i.title, question: i.question, source: i.source, z: nov.points[i.id].z }))
+    .sort((a, b) => b.z - a.z);
+  const baseline = withZ.filter((i) => i.source === "ai-plain").map((i) => nov.points[i.id].z);
+  const all = [...baseline, ...rows.map((r) => r.z)];
+  const means: Ranked["means"] = {};
+  for (const src of ["ai-plain", "ai-draftday", "human"] as Source[]) {
+    const zs = withZ.filter((i) => i.source === src).map((i) => nov.points[i.id].z);
+    if (zs.length) means[src] = { mean: zs.reduce((a, b) => a + b, 0) / zs.length, n: zs.length };
+  }
+  return {
+    rows,
+    baseline,
+    min: Math.max(-3, Math.min(-1, Math.floor(Math.min(0, ...all)))),
+    max: Math.min(8, Math.max(3, Math.ceil(Math.max(0, ...all)))),
+    means,
+  };
+}
+
 // ---------------------------------------------------------------- court chart
 
 export interface CourtOptions {

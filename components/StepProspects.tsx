@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { FAMILIES } from "@/config/cards.ts";
-import { chartPoints, courtSvg, stripSvg } from "@/lib/charts.ts";
+import { chartPoints, courtSvg, rankedIdeas, stripSvg } from "@/lib/charts.ts";
 import { MAX_KEEP } from "@/lib/steps.ts";
 import type { Idea, Source } from "@/lib/types.ts";
 import type { Ctx } from "./DraftDay";
+import { RankChart } from "./RankChart";
 import { Button, Gate, Label, Note, Section, Sigma, SourceChip, inputCls } from "./ui";
 
 const TABS: { src: Source; label: string }[] = [
@@ -34,6 +35,7 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
   const pts = useMemo(() => chartPoints(run), [run]);
   const court = useMemo(() => (run.novelty ? courtSvg(pts, { theme: "light", mu0: run.novelty.mu0, method: run.novelty.model }) : ""), [pts, run.novelty]);
   const strip = useMemo(() => (run.novelty ? stripSvg(pts) : ""), [pts, run.novelty]);
+  const ranked = useMemo(() => rankedIdeas(run), [run]);
 
   const generating = busy === "generateProspects";
 
@@ -110,19 +112,37 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
       {run.novelty?.note ? <Note tone="warn">{run.novelty.note}</Note> : null}
 
       {run.novelty ? (
-        <div id="results" className="grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">
-          <figure className="rounded-xl border border-hair p-3">
-            <div className="chart" dangerouslySetInnerHTML={{ __html: court }} />
-            <figcaption className="mt-2 text-xs text-muted">Court chart. Hover a dot for its idea and σ.</figcaption>
-          </figure>
-          <figure className="self-start overflow-x-auto rounded-xl border border-hair p-3">
-            <div className="chart min-w-[560px]" dangerouslySetInnerHTML={{ __html: strip }} />
-            <figcaption className="mt-2 text-xs text-muted">Strip chart (report Figure 5). Gold tick = group mean.</figcaption>
-          </figure>
+        <div id="results" className="scroll-mt-20">
+          <RankChart
+            data={ranked}
+            keptIds={run.keptIds}
+            canKeep={run.keptIds.length < MAX_KEEP}
+            locked={locked}
+            onKeep={(id) => act("toggleKeep", { ideaId: id })}
+          />
         </div>
       ) : null}
 
+      {run.novelty ? (
+        <details className="rounded-xl border border-hair p-4">
+          <summary className="cursor-pointer font-semibold">
+            Report figures: court chart and strip chart <span className="font-normal text-muted">(the same figures as the export)</span>
+          </summary>
+          <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">
+            <figure>
+              <div className="chart" dangerouslySetInnerHTML={{ __html: court }} />
+              <figcaption className="mt-2 text-xs text-muted">Court chart (cover). Distance from the crosshair is σ; direction only separates topics. Hover a dot for its idea.</figcaption>
+            </figure>
+            <figure className="self-start overflow-x-auto">
+              <div className="chart min-w-[560px]" dangerouslySetInnerHTML={{ __html: strip }} />
+              <figcaption className="mt-2 text-xs text-muted">Strip chart (report Figure 5). Gold tick = group mean.</figcaption>
+            </figure>
+          </div>
+        </details>
+      ) : null}
+
       <div className="space-y-3">
+        <h3 className="text-lg font-bold">All ideas, with details</h3>
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" className="flex flex-wrap gap-1 rounded-lg bg-wash p-1">
             {TABS.map((t) => (
