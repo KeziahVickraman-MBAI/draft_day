@@ -10,6 +10,8 @@ export interface Embedded {
 }
 
 export const SERVICE = "draft-day-embed";
+// Short wait so a cold or missing service falls back to TF-IDF instead of leaving the button spinning.
+const EMBED_TIMEOUT_MS = 15_000;
 
 export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetch): Promise<Embedded> {
   let foreign = false;
@@ -19,7 +21,7 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ texts }),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
       });
       if (res.ok) {
         const json = (await res.json()) as { service?: string; model: string; vectors: Vec[] };
@@ -40,7 +42,9 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
     vectors,
     note: foreign
       ? `Another program is answering on ${embedUrl()}, so Draft Day did not use it. Distances use a word-based TF-IDF cosine. Run \`npm run backend\` on a free port and set EMBED_URL.`
-      : "Embedding service unreachable, so distances use a word-based TF-IDF cosine. Start it with `npm run backend` and recompute.",
+      : process.env.VERCEL
+        ? "The embedding service did not answer in time (it may be starting up), so distances use a word-based TF-IDF cosine. Try Recompute σ in a moment."
+        : "Embedding service unreachable, so distances use a word-based TF-IDF cosine. Start it with `npm run backend` and recompute.",
   };
 }
 
