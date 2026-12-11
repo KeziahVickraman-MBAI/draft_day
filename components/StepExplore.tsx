@@ -8,29 +8,20 @@ import { Button, Gate, Label, Section, inputCls } from "./ui";
 export function StepExplore({ ctx }: { ctx: Ctx }) {
   const { run, act, busy, go } = ctx;
   const [own, setOwn] = useState({ family: "move" as CardFamily, title: "", prompt: "" });
-  const [showOwn, setShowOwn] = useState(false);
   const hand = run.cards.filter((c) => !c.custom).slice(-4);
   const customs = run.cards.filter((c) => c.custom);
   const chosen = run.cards.find((c) => c.id === run.chosenCardId);
+  const dealing = busy === "dealCards";
 
   return (
-    <Section
-      eyebrow="Step 2 · Develop"
-      title="Explore: pick a what-if card"
-      aside={
-        <div className="flex flex-wrap gap-2">
-          <Button kind={hand.length ? "secondary" : "primary"} busy={busy === "dealCards"} onClick={() => act("dealCards")}>
-            {hand.length ? "Deal again" : "Deal four cards"}
-          </Button>
-          <Button kind="secondary" onClick={() => setShowOwn((v) => !v)}>
-            Write my own
-          </Button>
-        </div>
-      }
-    >
-      <p className="max-w-2xl text-muted">
-        One card per family. Pick one before any idea exists. The card pushes the models away from the mean.
-      </p>
+    <Section eyebrow="Step 2 · Develop" title="Explore">
+      {/* action bar */}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm text-muted">Pick one what-if card. It pushes every idea away from the obvious.</p>
+        <Button kind={hand.length ? "secondary" : "primary"} busy={dealing} onClick={() => act("dealCards")}>
+          {hand.length ? "Deal again" : "Deal four cards"}
+        </Button>
+      </div>
 
       {hand.length ? (
         <div id="cards" className="grid scroll-mt-20 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -42,31 +33,38 @@ export function StepExplore({ ctx }: { ctx: Ctx }) {
                 type="button"
                 onClick={() => act("pickCard", { cardId: c.id })}
                 aria-pressed={on}
-                className={`flex flex-col gap-2 rounded-xl border p-4 text-left transition ${on ? "border-accent bg-accent/5 ring-2 ring-accent" : "border-hair hover:border-ink/40"}`}
+                className={`group flex flex-col gap-3 rounded-xl border p-4 text-left transition ${on ? "border-ink bg-ink text-white" : "border-hair hover:border-ink/40"}`}
               >
-                <span className="text-xs font-semibold text-accent">
-                  {FAMILIES[c.family].label} · {FAMILIES[c.family].mechanism}
-                  {c.custom ? " · my card" : ""}
+                <span className="flex items-center justify-between gap-2 text-xs">
+                  <span className={`font-semibold uppercase tracking-wider ${on ? "text-accent-light" : "text-accent"}`}>{FAMILIES[c.family].label}</span>
+                  <span className={on ? "text-white/70" : "text-muted"}>{on ? "Picked" : c.custom ? "my card" : FAMILIES[c.family].mechanism}</span>
                 </span>
                 <span className="font-display text-lg font-bold leading-tight">{c.title}</span>
-                <span className={`text-sm leading-relaxed text-ink/80 ${c.custom ? "mine" : ""}`}>{c.prompt}</span>
+                <span className={`text-sm leading-relaxed ${on ? "text-white/85" : "line-clamp-4 text-ink/70"} ${c.custom ? "mine" : ""}`}>{c.prompt}</span>
               </button>
             );
           })}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-hair p-8 text-center text-muted">No cards dealt yet.</div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {FAMILY_ORDER.map((f) => (
+            <div key={f} className="flex flex-col gap-2 rounded-xl border border-dashed border-hair p-4">
+              <span className="text-xs font-semibold uppercase tracking-wider text-accent">{FAMILIES[f].label}</span>
+              <span className="text-sm text-muted">{FAMILIES[f].mechanism}</span>
+              <span className={`mt-4 h-3 w-3/4 rounded bg-wash ${dealing ? "animate-pulse" : ""}`} />
+              <span className={`h-3 w-1/2 rounded bg-wash ${dealing ? "animate-pulse" : ""}`} />
+            </div>
+          ))}
+        </div>
       )}
 
-      {showOwn ? (
+      <details className="rounded-xl border border-hair p-4 text-sm">
+        <summary className="cursor-pointer font-semibold">Write my own card</summary>
         <form
-          className="grid gap-3 rounded-xl border border-hair p-4 sm:grid-cols-[180px_1fr]"
+          className="mt-3 grid gap-3 sm:grid-cols-[180px_1fr]"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await act("customCard", own)) {
-              setOwn({ family: "move", title: "", prompt: "" });
-              setShowOwn(false);
-            }
+            if (await act("customCard", own)) setOwn({ family: "move", title: "", prompt: "" });
           }}
         >
           <div className="space-y-1.5">
@@ -93,13 +91,13 @@ export function StepExplore({ ctx }: { ctx: Ctx }) {
             </Button>
           </div>
         </form>
-      ) : null}
+      </details>
 
       <Gate>
         {chosen ? (
           <>
             <span>
-              Card picked: <strong>{chosen.title}</strong>. Note in your essay which card you picked and why.
+              Picked: <strong>{chosen.title}</strong>
             </span>
             <Button onClick={() => go(3)}>Go to Prospects</Button>
           </>
