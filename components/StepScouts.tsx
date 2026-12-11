@@ -146,7 +146,7 @@ export function StepScouts({ ctx }: { ctx: Ctx }) {
         Each scout scores 1–10 against written anchors. Reviewer 2 searches OpenAlex, shows the five closest works and subtracts 0–10, and must
         subtract something when novelty is below 1σ. Disagreement is shown, never averaged away.
       </p>
-      <div className="space-y-6">
+      <div id="verdicts" className="scroll-mt-20 space-y-6">
         {kept.map((i) => (
           <ScoutPanel key={i.id} ctx={ctx} idea={i} />
         ))}

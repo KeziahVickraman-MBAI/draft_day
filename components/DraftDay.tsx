@@ -12,6 +12,16 @@ import { StepProspects } from "./StepProspects";
 import { StepScouts } from "./StepScouts";
 import { Button } from "./ui";
 
+// After these actions finish, bring the new result into view so it is clear what just happened.
+const SCROLL_AFTER: Record<string, string> = {
+  dealCards: "cards",
+  generateProspects: "results",
+  computeNovelty: "results",
+  draftProposals: "proposals",
+  judge: "verdicts",
+  makePlan: "plan",
+};
+
 const KEY = "draftday.run.v1";
 
 export interface Status {
@@ -67,6 +77,8 @@ export default function DraftDay() {
         }
         persist(r.json.run);
         if (action === "create") setView(1);
+        const target = SCROLL_AFTER[action];
+        if (target) setTimeout(() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
         return true;
       } catch {
         setError("Could not reach the Draft Day server. Is `npm run dev` running?");

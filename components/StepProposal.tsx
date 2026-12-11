@@ -77,7 +77,7 @@ export function StepProposal({ ctx }: { ctx: Ctx }) {
           </Button>
         </div>
       ) : null}
-      <div className="space-y-6">
+      <div id="proposals" className="scroll-mt-20 space-y-6">
         {kept.filter((i) => run.proposals[i.id]).map((i) => (
           <ProposalCard key={i.id} ctx={ctx} idea={i} p={run.proposals[i.id]} />
         ))}

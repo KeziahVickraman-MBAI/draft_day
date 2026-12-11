@@ -110,7 +110,7 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
       {run.novelty?.note ? <Note tone="warn">{run.novelty.note}</Note> : null}
 
       {run.novelty ? (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">
+        <div id="results" className="grid scroll-mt-20 gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">
           <figure className="rounded-xl border border-hair p-3">
             <div className="chart" dangerouslySetInnerHTML={{ __html: court }} />
             <figcaption className="mt-2 text-xs text-muted">Court chart. Hover a dot for its idea and σ.</figcaption>

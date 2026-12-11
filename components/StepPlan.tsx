@@ -51,7 +51,7 @@ export function StepPlan({ ctx }: { ctx: Ctx }) {
 
       {plan && planIdea ? (
         <>
-          <h3 className="text-xl font-bold">
+          <h3 id="plan" className="scroll-mt-20 text-xl font-bold">
             {planIdea.code} · <span className={planIdea.source === "human" ? "mine" : ""}>{planIdea.title}</span>
           </h3>
           <div className="overflow-x-auto rounded-xl border border-hair">

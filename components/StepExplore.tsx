@@ -33,7 +33,7 @@ export function StepExplore({ ctx }: { ctx: Ctx }) {
       </p>
 
       {hand.length ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div id="cards" className="grid scroll-mt-20 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[...hand, ...customs].map((c) => {
             const on = c.id === run.chosenCardId;
             return (
