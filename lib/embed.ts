@@ -22,6 +22,7 @@ export function embeddingsDisabled(): boolean {
 
 export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetch): Promise<Embedded> {
   let foreign = false;
+  let reason = "";
   if (!embeddingsDisabled()) {
     try {
       const res = await fetchImpl(embedEndpoint("embed"), {
@@ -37,12 +38,16 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
           return { method: "embeddings", model: json.model, vectors: json.vectors };
         }
         if (json.service !== SERVICE) foreign = true;
+        else reason = "the service answered with the wrong number of vectors";
+      } else {
+        reason = `HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`;
       }
-    } catch {
-      // fall through to TF-IDF
+    } catch (e) {
+      reason = e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 120) : "failed";
     }
   }
   const { vectors } = tfidfVectors(texts);
+  const why = reason ? ` Reason: ${reason}.` : "";
   return {
     method: "tfidf",
     model: "TF-IDF (word-based)",
@@ -52,8 +57,8 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
       : foreign
       ? `Another program is answering on ${embedUrl()}, so Draft Day did not use it. Distances use a word-based TF-IDF cosine. Run \`npm run backend\` on a free port and set EMBED_URL.`
       : process.env.VERCEL
-        ? "The embedding service did not answer in time (it may be starting up), so distances use a word-based TF-IDF cosine. Try Recompute σ in a moment."
-        : "Embedding service unreachable, so distances use a word-based TF-IDF cosine. Start it with `npm run backend` and recompute.",
+        ? `The embedding service did not answer in time (it may be starting up), so distances use a word-based TF-IDF cosine. Try Recompute σ in a moment.${why}`
+        : `Embedding service unreachable, so distances use a word-based TF-IDF cosine. Start it with \`npm run backend\` and recompute.${why}`,
   };
 }
 
