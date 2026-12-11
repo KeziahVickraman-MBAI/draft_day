@@ -66,6 +66,24 @@ export interface EmbedHealth {
   ms?: number;
 }
 
+// Sends one tiny real /embed request: /health never loads the model, /embed does.
+export async function embedProbe(fetchImpl: typeof fetch = fetch, timeoutMs = 25_000): Promise<{ ok: boolean; ms: number; error?: string }> {
+  const t0 = Date.now();
+  try {
+    const res = await fetchImpl(embedEndpoint("embed"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ texts: ["probe"] }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { ok: false, ms: Date.now() - t0, error: `HTTP ${res.status}: ${(await res.text()).slice(0, 160)}` };
+    const j = (await res.json()) as { service?: string; vectors?: unknown[] };
+    return { ok: j.service === SERVICE && Array.isArray(j.vectors) && j.vectors.length === 1, ms: Date.now() - t0 };
+  } catch (e) {
+    return { ok: false, ms: Date.now() - t0, error: e instanceof Error ? `${e.name}: ${e.message}`.slice(0, 160) : "failed" };
+  }
+}
+
 export async function embedHealth(fetchImpl: typeof fetch = fetch, timeoutMs = 1500): Promise<EmbedHealth> {
   if (embeddingsDisabled()) return { up: false, disabled: true };
   const t0 = Date.now();

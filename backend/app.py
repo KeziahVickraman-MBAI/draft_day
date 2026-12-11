@@ -8,6 +8,7 @@ Runs locally with fastembed (ONNX, no API key). The model downloads once on firs
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from fastapi import FastAPI, HTTPException
@@ -17,7 +18,20 @@ SERVICE = "draft-day-embed"
 MODEL_NAME = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 MAX_TEXTS = 2000
 
-app = FastAPI(title="Draft Day embeddings")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Load the model when the service starts, so the first /embed call is not the one that
+    # downloads it (on serverless a cold start would otherwise time the caller out).
+    if os.environ.get("EMBED_WARM", "1") == "1":
+        try:
+            get_model()
+        except Exception as exc:  # never keep the service down because the warm-up failed
+            print(f"embed warm-up failed: {exc!r}")
+    yield
+
+
+app = FastAPI(title="Draft Day embeddings", lifespan=lifespan)
 
 
 class EmbedRequest(BaseModel):
