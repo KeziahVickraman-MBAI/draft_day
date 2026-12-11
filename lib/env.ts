@@ -52,6 +52,11 @@ export function claudeEffort(kind: "ideas" | "scouts"): Effort {
   return (["low", "medium", "high"].includes(v) ? v : "medium") as Effort;
 }
 
+// A small, fast model for the short "deal cards" call. Set CLAUDE_MODEL_CARDS to override.
+export function claudeCardsModel(): string {
+  return process.env.CLAUDE_MODEL_CARDS || "claude-haiku-5-5";
+}
+
 export function embedUrl(): string {
   return process.env.EMBED_URL || "http://127.0.0.1:8787";
 }

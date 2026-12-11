@@ -103,8 +103,8 @@ async function callClaude<T>(
     system: prompt.system || undefined,
     messages: [{ role: "user", content: prompt.user }],
     // On a safety decline the API re-runs the request on a fallback model inside the same call.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    // Haiku has no server-side fallback, so leave it off there (a decline then falls back to sample data).
+    ...(model.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"] as ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
     output_config: { format: betaZodOutputFormat(schema), effort },
   });
   if (res.stop_reason === "refusal") throw new Error("model declined the request");

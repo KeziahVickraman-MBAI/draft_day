@@ -4,7 +4,7 @@ import { FAMILY_ORDER, FAMILIES } from "../config/cards.ts";
 import { HUMAN_IDEAS, SAMPLE_BRIEF } from "../config/seed.ts";
 import { SCOUTS, clampScore, enforcePenalty } from "../config/scouts.ts";
 import { embedTexts } from "./embed.ts";
-import { isMock, lanes as configuredLanes, primaryLane, type Lane } from "./env.ts";
+import { claudeCardsModel, isMock, lanes as configuredLanes, primaryLane, type Lane } from "./env.ts";
 import { ask } from "./llm.ts";
 import { mockBaseline, mockCards, mockPlan, mockProposal, mockProspects, mockScout } from "./mock.ts";
 import { computeNovelty as computeStats, ideaText, keywords } from "./novelty.ts";
@@ -130,10 +130,16 @@ export function reopenBrief(run: Run): Run {
 export async function dealCards(run: Run): Promise<Run> {
   if (!run.brief.confirmedAt) throw new GateError("Confirm the brief before dealing cards.");
   const dealNo = run.dealCount;
-  const lane = primaryLane();
-  const res = await ask({
+  const primary = primaryLane();
+  // Cards are a tiny job: use the small, fast Claude model, and retry on the main lane if it fails.
+  const lane =
+    primary.kind === "claude"
+      ? { ...primary, model: claudeCardsModel(), id: `claude:${claudeCardsModel()}` }
+      : primary;
+  const cardsAsk = (l: typeof lane) =>
+    ask({
     step: "2 Explore: deal cards",
-    lane,
+    lane: l,
     prompt: loadPrompt("cards", { brief: briefText(run.brief) }),
     schema: CardsOutSchema,
     purpose: "ideas",
@@ -141,6 +147,11 @@ export async function dealCards(run: Run): Promise<Run> {
     maxTokens: 2000,
     mock: () => mockCards(run.brief, dealNo),
   });
+  let res = await cardsAsk(lane);
+  if (res.fellBack && lane !== primary) {
+    log(run, res.entry, true);
+    res = await cardsAsk(primary);
+  }
   log(run, res.entry, res.fellBack);
   // one card per family, in family order; fill any gap from the default deck
   const fallback = mockCards(run.brief, dealNo).cards;
