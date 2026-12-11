@@ -49,13 +49,29 @@ test("mock mode runs the whole journey with gates", async () => {
   assert.equal(pros.length, 12);
   assert.deepEqual(pros.map((i) => i.code), Array.from({ length: 12 }, (_, k) => `P${k + 1}`));
   assert.ok(s.run.novelty && s.run.novelty.method === "tfidf");
-  for (const i of s.run.ideas) assert.ok(Number.isFinite(s.run.novelty.points[i.id].z), `${i.code} has z`);
+  // every idea with its own question has σ; my title-only ideas stay "not scored"
+  const titleOnly = s.run.ideas.filter((i) => i.source === "human" && i.question.trim().toLowerCase() === i.title.trim().toLowerCase());
+  assert.ok(titleOnly.some((i) => i.code === "H3"), "H3 is title-only in the seed");
+  for (const i of s.run.ideas) {
+    if (titleOnly.includes(i)) assert.equal(s.run.novelty.points[i.id], undefined, `${i.code} is not scored`);
+    else assert.ok(Number.isFinite(s.run.novelty.points[i.id].z), `${i.code} has z`);
+  }
   const meanZ = (src) => {
-    const xs = s.run.ideas.filter((i) => i.source === src).map((i) => s.run.novelty.points[i.id].z);
+    const xs = s.run.ideas.filter((i) => i.source === src && s.run.novelty.points[i.id]).map((i) => s.run.novelty.points[i.id].z);
     return xs.reduce((a, b) => a + b, 0) / xs.length;
   };
   assert.ok(Math.abs(meanZ("ai-plain")) < 1e-9);
   assert.ok(meanZ("ai-draftday") > 1 && meanZ("human") > 1, "pushed and human ideas sit away from the mean");
+
+  // an unscored idea cannot be kept until I write its question
+  const h3 = byCode(s.run, "H3");
+  assert.equal((await act(s, "toggleKeep", { ideaId: h3.id })).status, 409, "title-only idea cannot be kept");
+  assert.equal((await act(s, "setQuestion", { ideaId: h3.id, question: "Netball's rise in Singapore" })).status, 409, "repeating the title is not a question");
+  assert.equal((await act(s, "setQuestion", { ideaId: byCode(s.run, "P3").id, question: "Is this mine?" })).status, 409, "only my ideas take a question");
+  r = await act(s, "setQuestion", { ideaId: h3.id, question: "Did hosting the 2023 Nations Cup raise netball club registrations in Singapore?" });
+  assert.equal(r.status, 200);
+  assert.ok(Number.isFinite(s.run.novelty.points[h3.id].z), "H3 is scored once it has a question");
+  assert.equal(s.run.novelty.points[h3.id].words, 16);
 
   // keep gate: max 4, can't keep baseline? (allowed by engine, UI hides it) — test the limit
   for (const c of ["P1", "P2", "P4", "H1"]) await act(s, "toggleKeep", { ideaId: byCode(s.run, c).id });

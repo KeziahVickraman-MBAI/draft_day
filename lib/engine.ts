@@ -7,7 +7,7 @@ import { embedTexts } from "./embed.ts";
 import { claudeCardsModel, isMock, lanes as configuredLanes, primaryLane, type Lane } from "./env.ts";
 import { ask } from "./llm.ts";
 import { mockBaseline, mockCards, mockPlan, mockProposal, mockProspects, mockScout } from "./mock.ts";
-import { computeNovelty as computeStats, ideaText, keywords } from "./novelty.ts";
+import { computeNovelty as computeStats, ideaText, keywords, needsQuestion, wordCount } from "./novelty.ts";
 import { searchWorks } from "./openalex.ts";
 import { briefText, loadPrompt } from "./prompts.ts";
 import { MAX_KEEP, latestJudgement, maxStep, totalScore } from "./steps.ts";
@@ -195,10 +195,22 @@ export function addHumanIdea(run: Run, input: { title: string; question: string;
     source: "human", // typed by me, never generated
     lane: "me",
     title: input.title.trim().slice(0, 200),
-    question: (input.question || input.title).trim().slice(0, 400),
+    question: (input.question || "").trim().slice(0, 400), // empty = "not scored" until I write one
     trigger: input.trigger?.trim() || undefined,
     createdAt: now(),
   });
+  return run;
+}
+
+/** I write (or rewrite) the one-sentence research question of one of my own ideas. */
+export function setQuestion(run: Run, ideaId: string, question: string): Run {
+  if (run.keptConfirmedAt) throw new GateError("Keeps are confirmed. Reopen Prospects to edit a question.");
+  const idea = run.ideas.find((i) => i.id === ideaId);
+  if (!idea) throw new GateError("Unknown idea.");
+  if (idea.source !== "human") throw new GateError("Only your own ideas take a question here.");
+  const q = (question || "").trim().slice(0, 400);
+  if (needsQuestion({ ...idea, question: q })) throw new GateError("Write a research question that says more than the title.");
+  idea.question = q;
   return run;
 }
 
@@ -320,7 +332,8 @@ export async function generateProspects(run: Run): Promise<Run> {
 
 export async function computeNovelty(run: Run): Promise<Run> {
   if (!hasBaseline(run)) throw new GateError("Run the baseline first: the mean needs plain-prompt ideas.");
-  const ideas = run.ideas;
+  // only ideas with a title and their own one-sentence question get a score
+  const ideas = run.ideas.filter((i) => !needsQuestion(i));
   const emb = await embedTexts(ideas.map(ideaText));
   const stats = computeStats(emb.vectors, ideas.map((i) => i.source === "ai-plain" && Boolean(i.inBaseline)));
   run.novelty = {
@@ -330,7 +343,7 @@ export async function computeNovelty(run: Run): Promise<Run> {
     n: ideas.filter((i) => i.source === "ai-plain" && i.inBaseline).length,
     mu0: stats.mu0,
     sigma0: stats.sigma0,
-    points: Object.fromEntries(ideas.map((i, k) => [i.id, { dist: stats.dists[k], z: stats.z[k], angle: stats.angle[k] }])),
+    points: Object.fromEntries(ideas.map((i, k) => [i.id, { dist: stats.dists[k], z: stats.z[k], angle: stats.angle[k], words: wordCount(i) }])),
     computedAt: now(),
   };
   return run;
@@ -338,9 +351,11 @@ export async function computeNovelty(run: Run): Promise<Run> {
 
 export function toggleKeep(run: Run, ideaId: string): Run {
   if (run.keptConfirmedAt) throw new GateError("Keeps are confirmed. Reopen Prospects to change them.");
-  if (!run.ideas.some((i) => i.id === ideaId)) throw new GateError("Unknown idea.");
+  const idea = run.ideas.find((i) => i.id === ideaId);
+  if (!idea) throw new GateError("Unknown idea.");
   if (run.keptIds.includes(ideaId)) run.keptIds = run.keptIds.filter((x) => x !== ideaId);
   else {
+    if (needsQuestion(idea)) throw new GateError(`Write a research question for ${idea.code} first, so it can be scored.`);
     if (run.keptIds.length >= MAX_KEEP) throw new GateError(`Keep up to ${MAX_KEEP}.`);
     run.keptIds.push(ideaId);
   }

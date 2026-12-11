@@ -1,6 +1,7 @@
 // Exports that feed the essay. Pure functions: used in the browser (downloads) and the server (save to ./exports).
 import { FAMILIES } from "../config/cards.ts";
 import { chartPoints, courtSvg, stripSvg } from "./charts.ts";
+import { lowConfidence, needsQuestion, wordCount } from "./novelty.ts";
 import { formatWork } from "./openalex.ts";
 import type { Run } from "./types.ts";
 
@@ -13,11 +14,12 @@ export function ideaLogCsv(run: Run): string {
   const header = [
     "code", "source", "lane", "title", "question", "card", "parked", "in_baseline", "kept",
     "z", "dist", "rigour", "feasibility", "usefulness", "reviewer2_penalty", "total", "judge_rounds",
-    "decision", "decision_reason", "created_at",
+    "decision", "decision_reason", "created_at", "scored_words", "low_confidence",
   ];
   const rows = run.ideas.map((i) => {
     const card = run.cards.find((c) => c.id === i.cardId);
-    const pt = run.novelty?.points[i.id];
+    const unscored = needsQuestion(i);
+    const pt = unscored ? undefined : run.novelty?.points[i.id];
     const js = run.judgements.filter((j) => j.ideaId === i.id);
     const j = js[js.length - 1];
     const s = (id: string) => j?.reviews.find((r) => r.scout === id)?.score ?? "";
@@ -27,9 +29,10 @@ export function ideaLogCsv(run: Run): string {
       card ? `${FAMILIES[card.family].label}: ${card.title}` : "",
       i.parked ?? "", i.source === "ai-plain" ? (i.inBaseline ? "yes" : "no") : "",
       run.keptIds.includes(i.id) ? "yes" : "",
-      pt ? pt.z.toFixed(3) : "", pt ? pt.dist.toFixed(4) : "",
+      unscored ? "not scored" : pt ? pt.z.toFixed(3) : "", pt ? pt.dist.toFixed(4) : "",
       s("methodologist"), s("data"), s("coach"), s("reviewer2"), j ? j.total : "", js.length || "",
       d?.kind ?? "", d?.reason ?? "", i.createdAt,
+      unscored ? "" : wordCount(i), unscored ? "" : lowConfidence(i) ? "yes" : "",
     ].map(csvCell).join(",");
   });
   return [header.join(","), ...rows].join("\n") + "\n";

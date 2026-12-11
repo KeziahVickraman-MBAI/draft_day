@@ -46,6 +46,7 @@ export interface NoveltyPoint {
   dist: number;
   z: number;
   angle: number; // radians, from a 2-D PCA of the vectors around the centroid
+  words?: number; // words in the scored text (title + question); under 12 = low confidence
 }
 
 export interface Novelty {

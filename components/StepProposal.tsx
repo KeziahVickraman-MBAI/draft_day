@@ -57,7 +57,7 @@ function ProposalSheet({ ctx, idea, p, hidden }: { ctx: Ctx; idea: Idea; p: Prop
               <Button kind="ghost" onClick={() => (setDraft(p), setEditing(false))}>
                 Cancel
               </Button>
-              <Button disabled={!dirty} busy={busy === "editProposal"} onClick={save}>
+              <Button kind="secondary" disabled={!dirty} busy={busy === "editProposal"} onClick={save}>
                 Save
               </Button>
             </>
@@ -85,7 +85,7 @@ export function StepProposal({ ctx }: { ctx: Ctx }) {
   const selected = ready.find((i) => i.id === sel)?.id ?? ready[0]?.id;
 
   return (
-    <Section eyebrow="Step 4 · Deliver" title="Proposal">
+    <Section eyebrow="Step 4 of 6 · Deliver" title="Proposal">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted">A one-page research design for each kept idea. Edit anything; the scouts read what you save.</p>
         {missing.length ? (
@@ -112,7 +112,7 @@ export function StepProposal({ ctx }: { ctx: Ctx }) {
         <span>
           {ready.length} of {kept.length} designed.
         </span>
-        <Button disabled={!ready.length} onClick={() => go(5)}>
+        <Button kind={ready.length && !missing.length ? "primary" : "secondary"} disabled={!ready.length} onClick={() => go(5)}>
           Go to Scouts
         </Button>
       </Gate>

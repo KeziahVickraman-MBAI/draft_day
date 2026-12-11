@@ -26,7 +26,7 @@ export function StepBrief({ ctx }: { ctx: Ctx }) {
 
   return (
     <Section
-      eyebrow="Step 1 · Discover and define"
+      eyebrow="Step 1 of 6 · Discover and define"
       title="Brief"
       aside={!confirmed ? <Button kind="secondary" busy={busy === "loadSampleBrief"} onClick={() => act("loadSampleBrief")}>Fill with sample brief</Button> : null}
     >

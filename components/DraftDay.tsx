@@ -213,7 +213,7 @@ export default function DraftDay() {
 
       {/* Stepper */}
       <nav id="journey" aria-label="Journey" className="sticky top-0 z-20 border-b border-hair bg-white/95 backdrop-blur">
-        <ol className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-3 py-2 sm:px-6">
+        <ol className="mx-auto flex max-w-6xl items-center gap-0.5 overflow-x-auto px-3 py-1.5 sm:gap-1 sm:px-6">
           {STEPS.map((s) => {
             const locked = s.n > max;
             const active = s.n === view;
@@ -224,10 +224,13 @@ export default function DraftDay() {
                   disabled={locked}
                   onClick={() => go(s.n)}
                   aria-current={active ? "step" : undefined}
-                  className={`flex items-center gap-2 rounded-md px-2.5 py-2 text-sm ${active ? "bg-ink text-white" : locked ? "text-muted/60" : "text-ink hover:bg-wash"}`}
+                  aria-label={`Step ${s.n} of ${STEPS.length}: ${s.name}${active ? " (current)" : locked ? " (locked)" : ""}`}
+                  title={s.name}
+                  className={`flex min-h-10 items-center gap-2 rounded-md px-2 py-1.5 text-sm sm:px-2.5 ${active ? "bg-ink text-white" : locked ? "text-muted/60" : "text-ink hover:bg-wash"}`}
                 >
                   <span className={`grid size-6 place-items-center rounded-full text-xs font-bold ${active ? "bg-white text-ink" : s.n <= max ? "bg-ink text-white" : "border border-hair"}`}>{s.n}</span>
-                  <span className="font-medium">{s.name}</span>
+                  {/* on phones only the current step shows its name, so all six fit at 360px */}
+                  <span className={`font-medium ${active ? "" : "hidden sm:inline"}`}>{s.name}</span>
                 </button>
               </li>
             );

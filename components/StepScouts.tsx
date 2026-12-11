@@ -194,11 +194,11 @@ export function StepScouts({ ctx }: { ctx: Ctx }) {
   };
 
   return (
-    <Section eyebrow="Step 5 · Deliver" title="Scouts">
+    <Section eyebrow="Step 5 of 6 · Deliver" title="Scouts">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted">Four reviewers score each design blind. Reviewer 2 checks OpenAlex and subtracts for closeness.</p>
         {unjudged.length > 1 ? (
-          <Button busy={all} disabled={Boolean(busy)} onClick={judgeAll}>
+          <Button kind="secondary" busy={all} disabled={Boolean(busy)} onClick={judgeAll}>
             Send all {unjudged.length} to the scouts
           </Button>
         ) : null}

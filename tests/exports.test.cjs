@@ -44,11 +44,23 @@ test("figures: court and strip SVGs carry every labelled idea", async () => {
     assert.match(files[f], /<\/svg>$/);
   }
   const pts = C.chartPoints(run);
-  assert.equal(pts.length, run.ideas.length);
+  // my title-only ideas are "not scored", so they are left off the figures
+  const N = load("lib/novelty.ts");
+  assert.equal(pts.length, run.ideas.filter((i) => !N.needsQuestion(i)).length);
   for (const p of pts.filter((p) => p.source !== "ai-plain")) assert.ok(files["figures/court.svg"].includes(`>${p.code}</text>`), `${p.code} labelled on court`);
   assert.match(files["figures/court.svg"], /1σ<\/text>[\s\S]*2σ<\/text>[\s\S]*3σ<\/text>/);
   assert.match(files["figures/strip.svg"], /Plain-prompt AI \(A\)[\s\S]*Draft Day prospects \(P\)[\s\S]*My ideas, no AI \(H\)/);
   assert.equal((files["figures/strip.svg"].match(new RegExp(C.GOLD, "g")) || []).length, 3, "one gold mean tick per row");
+});
+
+test("idea log marks title-only ideas as not scored and flags short texts", async () => {
+  const run = await sampleRun();
+  const csv = X.ideaLogCsv(run).trim().split("\n");
+  const head = csv[0].split(",");
+  const row = (code) => csv.find((l) => l.startsWith(code + ","));
+  assert.ok(row("H3").includes(",not scored,"), "H3 has no question yet");
+  assert.equal(head.at(-1), "low_confidence");
+  assert.ok(/,\d+,$/.test(row("P1")), "P1 has a word count and is not low confidence");
 });
 
 test("chart labels are escaped", () => {

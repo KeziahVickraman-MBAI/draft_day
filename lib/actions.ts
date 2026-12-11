@@ -20,6 +20,7 @@ const ACTIONS: Record<string, (run: Run, p: P) => Run | Promise<Run>> = {
   customCard: (r, p) => E.customCard(r, { family: str(p.family), title: str(p.title), prompt: str(p.prompt) }),
   pickCard: (r, p) => E.pickCard(r, str(p.cardId)),
   addHumanIdea: (r, p) => refresh(E.addHumanIdea(r, { title: str(p.title), question: str(p.question), trigger: str(p.trigger) })),
+  setQuestion: (r, p) => refresh(E.setQuestion(r, str(p.ideaId), str(p.question))),
   pasteBaseline: (r, p) => refresh(E.pasteBaseline(r, { text: str(p.text), label: str(p.label) || undefined, inBaseline: p.inBaseline !== false })),
   runBaseline: (r) => E.runBaseline(r),
   generateProspects: (r) => E.generateProspects(r),

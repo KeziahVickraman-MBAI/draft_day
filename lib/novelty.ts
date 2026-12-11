@@ -6,9 +6,32 @@
 
 export type Vec = number[];
 
-export function ideaText(idea: { title: string; question: string }): string {
-  return `${idea.title}. ${idea.question}`;
+// Every idea is scored on the same two fields: its title plus a one-sentence research question.
+// A short title alone sits far from everything simply because it shares few words with anything,
+// so a human idea without its own question is not scored, and short texts are flagged.
+export const LOW_CONFIDENCE_WORDS = 12;
+
+type Scorable = { title: string; question: string; source?: string };
+
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/** True when the question is missing or only repeats the title. */
+export function needsQuestion(idea: Scorable): boolean {
+  if (idea.source !== "human") return false;
+  const q = squash(idea.question || "");
+  return !q || q === squash(idea.title);
 }
+
+export function ideaText(idea: Scorable): string {
+  const q = (idea.question || "").trim();
+  return q && squash(q) !== squash(idea.title) ? `${idea.title}. ${q}` : idea.title;
+}
+
+export function wordCount(idea: Scorable): number {
+  return ideaText(idea).split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length;
+}
+
+export const lowConfidence = (idea: Scorable) => wordCount(idea) < LOW_CONFIDENCE_WORDS;
 
 export function norm(v: Vec): number {
   let s = 0;

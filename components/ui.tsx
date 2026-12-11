@@ -100,8 +100,8 @@ export function Section({ eyebrow, title, children, aside }: { eyebrow?: string;
 
 export function Gate({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-accent/30 bg-blue-50 p-3 text-sm shadow-md">
-      <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">Your call</span>
+    <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-accent/30 bg-blue-50 p-2.5 text-sm shadow-md sm:p-3">
+      <span className="hidden rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white sm:inline">Your call</span>
       {children}
     </div>
   );

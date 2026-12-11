@@ -1,6 +1,7 @@
 // The two report figures as standalone SVG strings (same code renders in the app and in the export).
 //   Court chart (cover): handball court, crosshair at the mean, rings at +1σ/+2σ/+3σ.
 //   Strip chart (Figure 5): three rows on a 0–5σ axis, gold tick at each group mean.
+import { LOW_CONFIDENCE_WORDS, needsQuestion, wordCount } from "./novelty.ts";
 import type { Run, Source } from "./types.ts";
 
 export const INK = "#0e1116";
@@ -31,7 +32,7 @@ export function chartPoints(run: Run, opts: { includeParked?: boolean } = {}): C
   const nov = run.novelty;
   if (!nov) return [];
   return run.ideas
-    .filter((i) => nov.points[i.id] && (opts.includeParked !== false || !i.parked))
+    .filter((i) => nov.points[i.id] && !needsQuestion(i) && (opts.includeParked !== false || !i.parked))
     .map((i) => ({ code: i.code, title: i.title, source: i.source, ...nov.points[i.id] }));
 }
 
@@ -44,25 +45,56 @@ export interface RankedRow {
   question: string;
   source: Source;
   z: number;
+  words: number; // words in the scored text (title + question)
+  low: boolean; // fewer than LOW_CONFIDENCE_WORDS words: low-confidence score
+}
+
+export interface Spread {
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
 }
 
 export interface Ranked {
   rows: RankedRow[]; // Draft Day prospects and my ideas, furthest from the mean first
+  unscored: { id: string; code: string; title: string; source: Source }[]; // my ideas still waiting for a question
   baseline: number[]; // z of every plain-AI idea (the reference distribution)
+  spread: Spread | null; // the plain-prompt ideas as one distribution
   min: number; // axis bounds in σ
   max: number;
   means: Partial<Record<Source, { mean: number; n: number }>>;
 }
 
-/** Everything the in-app ranked chart needs: one row per keepable idea, sorted by σ. Parked ideas are left out. */
+function quantile(sorted: number[], q: number): number {
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+export function spreadOf(zs: number[]): Spread | null {
+  if (!zs.length) return null;
+  const s = [...zs].sort((a, b) => a - b);
+  return { min: s[0], q1: quantile(s, 0.25), median: quantile(s, 0.5), q3: quantile(s, 0.75), max: s[s.length - 1] };
+}
+
+/** Everything the in-app chart and list need. Parked ideas are left out; my ideas without a question are listed as unscored. */
 export function rankedIdeas(run: Run): Ranked {
   const nov = run.novelty;
-  const empty: Ranked = { rows: [], baseline: [], min: -2, max: 4, means: {} };
+  const empty: Ranked = { rows: [], unscored: [], baseline: [], spread: null, min: -2, max: 4, means: {} };
   if (!nov) return empty;
-  const withZ = run.ideas.filter((i) => nov.points[i.id] && Number.isFinite(nov.points[i.id].z) && !i.parked);
+  const unscored = run.ideas
+    .filter((i) => !i.parked && needsQuestion(i))
+    .map((i) => ({ id: i.id, code: i.code, title: i.title, source: i.source }));
+  const withZ = run.ideas.filter((i) => nov.points[i.id] && Number.isFinite(nov.points[i.id].z) && !i.parked && !needsQuestion(i));
   const rows = withZ
     .filter((i) => i.source !== "ai-plain")
-    .map((i) => ({ id: i.id, code: i.code, title: i.title, question: i.question, source: i.source, z: nov.points[i.id].z }))
+    .map((i) => {
+      const words = wordCount(i);
+      return { id: i.id, code: i.code, title: i.title, question: i.question, source: i.source, z: nov.points[i.id].z, words, low: words < LOW_CONFIDENCE_WORDS };
+    })
     .sort((a, b) => b.z - a.z);
   const baseline = withZ.filter((i) => i.source === "ai-plain").map((i) => nov.points[i.id].z);
   const all = [...baseline, ...rows.map((r) => r.z)];
@@ -73,7 +105,9 @@ export function rankedIdeas(run: Run): Ranked {
   }
   return {
     rows,
+    unscored,
     baseline,
+    spread: spreadOf(baseline),
     min: Math.max(-3, Math.min(-1, Math.floor(Math.min(0, ...all)))),
     max: Math.min(8, Math.max(3, Math.ceil(Math.max(0, ...all)))),
     means,

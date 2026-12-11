@@ -14,7 +14,7 @@ export function StepPlan({ ctx }: { ctx: Ctx }) {
   const verifiedCount = plan ? plan.literature.filter((w) => plan.verified[w.openalexId]).length : 0;
 
   return (
-    <Section eyebrow="Step 6 · Deliver" title="Plan: eight weeks and a literature map">
+    <Section eyebrow="Step 6 of 6 · Deliver" title="Plan: eight weeks and a literature map">
       <p className="max-w-2xl text-muted">
         Converge on one paper. The plan has pass/fail gates; the literature map is built only from works OpenAlex returned in this session. Tick
         each one after you have checked it against the original.

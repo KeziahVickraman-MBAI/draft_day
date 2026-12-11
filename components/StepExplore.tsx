@@ -14,7 +14,7 @@ export function StepExplore({ ctx }: { ctx: Ctx }) {
   const dealing = busy === "dealCards";
 
   return (
-    <Section eyebrow="Step 2 · Develop" title="Explore">
+    <Section eyebrow="Step 2 of 6 · Develop" title="Explore">
       {/* action bar */}
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm text-muted">Pick one what-if card. It pushes every idea away from the obvious.</p>
@@ -86,7 +86,7 @@ export function StepExplore({ ctx }: { ctx: Ctx }) {
             <textarea id="own-prompt" rows={2} className={`${inputCls} mine`} value={own.prompt} onChange={(e) => setOwn({ ...own, prompt: e.target.value })} />
           </div>
           <div className="sm:col-span-2">
-            <Button type="submit" busy={busy === "customCard"}>
+            <Button kind="secondary" type="submit" busy={busy === "customCard"}>
               Use my card
             </Button>
           </div>

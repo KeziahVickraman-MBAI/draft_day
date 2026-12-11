@@ -2,17 +2,18 @@
 import { useMemo, useState } from "react";
 import { FAMILIES } from "@/config/cards.ts";
 import { chartPoints, courtSvg, rankedIdeas, sig, stripSvg } from "@/lib/charts.ts";
+import { LOW_CONFIDENCE_WORDS } from "@/lib/novelty.ts";
 import { MAX_KEEP } from "@/lib/steps.ts";
-import type { Source } from "@/lib/types.ts";
 import type { Ctx } from "./DraftDay";
 import { IdeaFocus } from "./IdeaFocus";
 import { NoveltyMap } from "./NoveltyMap";
-import { RankChart } from "./RankChart";
+import { PickList, type Tab } from "./PickList";
 import { Button, Gate, Label, Note, Section, inputCls } from "./ui";
 
 export function StepProspects({ ctx }: { ctx: Ctx }) {
   const { run, act, busy, go } = ctx;
-  const [picked, setPicked] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("ai-draftday");
+  const [openId, setOpenId] = useState<string | null>(null);
   const [mine, setMine] = useState({ title: "", question: "", trigger: "" });
   const [paste, setPaste] = useState("");
   const card = run.cards.find((c) => c.id === run.chosenCardId);
@@ -25,27 +26,57 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
   const strip = useMemo(() => (run.novelty ? stripSvg(pts) : ""), [pts, run.novelty]);
   const ranked = useMemo(() => rankedIdeas(run), [run]);
 
-  const selectedId = (picked && ranked.rows.some((r) => r.id === picked) ? picked : null) ?? run.keptIds.find((id) => ranked.rows.some((r) => r.id === id)) ?? ranked.rows[0]?.id;
+  const inTab = [...ranked.rows.filter((r) => r.source === tab).map((r) => r.id), ...(tab === "human" ? ranked.unscored.map((u) => u.id) : [])];
+  // desktop side panel: the opened idea, else the top of the current tab
+  const selectedId = (openId && run.ideas.some((i) => i.id === openId) ? openId : null) ?? inTab[0];
   const selected = run.ideas.find((i) => i.id === selectedId);
-  const selZ = selectedId ? run.novelty?.points[selectedId]?.z : undefined;
-  const canKeep = run.keptIds.length < MAX_KEEP;
-  const keep = (id: string) => act("toggleKeep", { ideaId: id });
-  const generating = busy === "generateProspects";
+  const zOf = (id: string) => run.novelty?.points[id]?.z;
 
-  const tile = (src: Source, label: string, sub: string) => {
-    const m = ranked.means[src];
+  const kept = run.keptIds.map((id) => run.ideas.find((i) => i.id === id)).filter((i) => i !== undefined);
+  const need = Math.min(MAX_KEEP, ranked.rows.length + kept.filter((i) => !ranked.rows.some((r) => r.id === i.id)).length);
+  const left = Math.max(0, need - kept.length);
+  const canPick = kept.length < MAX_KEEP;
+  const pick = (id: string) => act("toggleKeep", { ideaId: id });
+  const generating = busy === "generateProspects";
+  const mockDone = ctx.status?.mode === "mock" && prospects.length > 0;
+
+  const openFromChart = (id: string) => {
+    const src = run.ideas.find((i) => i.id === id)?.source;
+    if (src === "ai-draftday" || src === "human") setTab(src);
+    setOpenId(id);
+    // on phones the detail opens inside the list: bring that row into view
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setTimeout(() => document.getElementById(`row-${id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
+    }
+  };
+
+  const detail = (id: string) => {
+    const idea = run.ideas.find((i) => i.id === id);
+    if (!idea) return null;
     return (
-      <div className="rounded-xl border border-hair p-3">
-        <div className="text-xs text-muted">{label}</div>
-        <div className={`font-mono text-2xl font-bold tabular-nums ${src === "ai-plain" ? "text-muted" : src === "ai-draftday" ? "text-accent" : ""}`}>{m ? sig(m.mean) : "–"}</div>
-        <div className="text-xs text-muted">{m ? `${sub} · ${m.n}` : sub}</div>
-      </div>
+      <IdeaFocus
+        idea={idea}
+        z={zOf(id)}
+        baseline={ranked.baseline}
+        kept={run.keptIds.includes(id)}
+        canPick={canPick}
+        locked={locked}
+        onPick={() => pick(id)}
+        onSaveQuestion={(q) => act("setQuestion", { ideaId: id, question: q })}
+        saving={busy === "setQuestion"}
+      />
     );
   };
 
+  const mean = (src: "ai-draftday" | "human") => ranked.means[src];
+
   return (
-    <Section eyebrow="Step 3 · Develop" title="Prospects">
-      {/* one slim action bar */}
+    <Section eyebrow="Step 3 of 6 · Develop" title="Prospects">
+      <p className="-mt-2 max-w-2xl text-[15px] leading-relaxed">
+        <strong>Pick 4 ideas to send to the scouts.</strong> <span className="text-muted">Further right means further from what a plain prompt gives everyone.</span>
+      </p>
+
+      {/* one slim action bar: the only primary button here is “Generate prospects” before there are any */}
       <div className="flex flex-wrap items-center gap-2">
         {card ? (
           <span className="mr-auto text-sm">
@@ -55,38 +86,50 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
         ) : (
           <span className="mr-auto" />
         )}
-        <Button busy={generating} disabled={locked || (ctx.status?.mode === "mock" && prospects.length > 0)} onClick={() => act("generateProspects")}>
-          {prospects.length ? "Generate more" : "Generate prospects"}
-        </Button>
-        <Button kind="secondary" disabled={baseline.length < 2} busy={busy === "computeNovelty"} onClick={() => act("computeNovelty")}>
-          Recompute σ
-        </Button>
+        {!prospects.length ? (
+          <Button busy={generating} disabled={locked} onClick={() => act("generateProspects")}>
+            Generate prospects
+          </Button>
+        ) : !mockDone ? (
+          <Button kind="secondary" busy={generating} disabled={locked} onClick={() => act("generateProspects")}>
+            Generate more
+          </Button>
+        ) : null}
       </div>
       {generating ? <p className="text-sm text-muted">Running the plain-prompt baseline and the lanes, then measuring distances…</p> : null}
       {run.novelty?.note ? <Note tone="warn">{run.novelty.note}</Note> : null}
 
       {run.novelty ? (
         <div id="results" className="scroll-mt-20 space-y-4">
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {tile("ai-plain", "The obvious", "plain AI")}
-            {tile("ai-draftday", "Draft Day", "prospects")}
-            {tile("human", "Mine", "my ideas")}
-          </div>
-
-          <div className="rounded-xl border border-hair p-4">
-            <h3 className="font-bold">Where your ideas sit</h3>
-            <p className="mb-2 text-sm text-muted">Right is further from what a plain prompt gives everyone. Click a dot.</p>
-            <NoveltyMap data={ranked} selectedId={selectedId} onSelect={setPicked} keptIds={run.keptIds} />
+          <div className="rounded-xl border border-hair p-3 sm:p-4">
+            <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4">
+              <h3 className="font-bold">Where your ideas sit</h3>
+              <p className="text-xs text-muted">
+                Average: Draft Day {mean("ai-draftday") ? sig(mean("ai-draftday")!.mean) : "–"} · Mine {mean("human") ? sig(mean("human")!.mean) : "–"}
+              </p>
+            </div>
+            <p className="mb-2 text-sm text-muted">Tap a code to see the idea.</p>
+            <NoveltyMap data={ranked} selectedId={selectedId} onSelect={openFromChart} keptIds={run.keptIds} />
           </div>
 
           <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
-            <div className="rounded-xl border border-hair p-4">
-              <RankChart data={ranked} keptIds={run.keptIds} canKeep={canKeep} locked={locked} onKeep={keep} selectedId={selectedId} onSelect={setPicked} />
-            </div>
-            {selected && selZ !== undefined ? (
-              <div className="lg:sticky lg:top-20 lg:self-start">
-                <IdeaFocus idea={selected} z={selZ} baseline={ranked.baseline} kept={run.keptIds.includes(selected.id)} canKeep={canKeep} locked={locked} onKeep={() => keep(selected.id)} />
-              </div>
+            <PickList
+              data={ranked}
+              tab={tab}
+              onTab={(t) => {
+                setTab(t);
+                setOpenId(null);
+              }}
+              keptIds={run.keptIds}
+              canPick={canPick}
+              locked={locked}
+              onPick={pick}
+              openId={openId ?? undefined}
+              onOpen={(id) => setOpenId(openId === id ? null : id)}
+              detail={detail}
+            />
+            {selected ? (
+              <div className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-11rem)] lg:self-start lg:overflow-y-auto">{detail(selected.id)}</div>
             ) : null}
           </div>
         </div>
@@ -117,7 +160,7 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
               <input id="mine-trigger" className={`${inputCls} mine`} value={mine.trigger} onChange={(e) => setMine({ ...mine, trigger: e.target.value })} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="mine-q">One-line question (optional)</Label>
+              <Label htmlFor="mine-q">One-sentence research question (needed for a score)</Label>
               <input id="mine-q" className={`${inputCls} mine`} value={mine.question} onChange={(e) => setMine({ ...mine, question: e.target.value })} />
             </div>
             <div>
@@ -167,11 +210,16 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
         {run.novelty ? (
           <details className="p-4">
             <summary className="cursor-pointer font-semibold">
-              Report figures <span className="font-normal text-muted">(court and strip chart, same as the export)</span>
+              How it is scored <span className="font-normal text-muted">(report figures, recompute σ)</span>
             </summary>
             <p className="mt-2 text-xs text-muted">
-              μ₀ = {run.novelty.mu0.toFixed(3)}, σ₀ = {run.novelty.sigma0.toFixed(3)}, n = {run.novelty.n} baseline ideas · {run.novelty.model}
+              μ₀ = {run.novelty.mu0.toFixed(3)}, σ₀ = {run.novelty.sigma0.toFixed(3)}, n = {run.novelty.n} baseline ideas · {run.novelty.model}. Every idea is
+              scored on its title plus its one-sentence question; my ideas without a question are not scored, and scores from under{" "}
+              {LOW_CONFIDENCE_WORDS} words are marked low confidence.
             </p>
+            <Button kind="secondary" className="mt-2" disabled={baseline.length < 2 || locked} busy={busy === "computeNovelty"} onClick={() => act("computeNovelty")}>
+              Recompute σ
+            </Button>
             <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,340px)_1fr]">
               <div className="chart" dangerouslySetInnerHTML={{ __html: court }} />
               <div className="self-start overflow-x-auto">
@@ -185,7 +233,9 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
       <Gate>
         {locked ? (
           <>
-            <span>{run.keptIds.length} kept and confirmed.</span>
+            <span className="min-w-0 flex-1">
+              <strong>{kept.map((i) => i.code).join(", ")}</strong> sent to the scouts.
+            </span>
             <Button kind="secondary" onClick={() => act("reopenProspects")}>
               Reopen
             </Button>
@@ -193,17 +243,19 @@ export function StepProspects({ ctx }: { ctx: Ctx }) {
           </>
         ) : (
           <>
-            <span>
-              Kept {run.keptIds.length} of {MAX_KEEP}. Scouts judge them blind.
+            <span className="min-w-0 flex-1" aria-live="polite">
+              {kept.length ? <strong>{kept.map((i) => i.code).join(", ")}</strong> : <span>Nothing picked yet</span>}
+              {left ? <span className="text-muted">{kept.length ? ", " : " · "}{left} more to pick</span> : <span className="text-muted"> · ready</span>}
+              <span className="hidden text-xs text-muted sm:block">Each gets a one-page proposal, then the scouts judge it blind.</span>
             </span>
             <Button
-              disabled={!run.keptIds.length}
+              disabled={kept.length < need || need === 0}
               busy={busy === "confirmKeep"}
               onClick={async () => {
                 if (await act("confirmKeep")) go(4);
               }}
             >
-              Confirm keeps
+              Send to scouts
             </Button>
           </>
         )}
