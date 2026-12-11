@@ -35,3 +35,9 @@ test("ranked view lists prospects and my ideas, furthest first", () => {
 test("ranked view is empty before σ is computed", () => {
   assert.equal(rankedIdeas({ ideas: run.ideas }).rows.length, 0);
 });
+
+test("furtherThan counts plain-AI ideas closer to the mean", () => {
+  const { furtherThan } = load("lib/charts.ts");
+  assert.deepEqual(furtherThan(0.5, [-1, 0, 1, 2]), { k: 2, n: 4 });
+  assert.deepEqual(furtherThan(9, []), { k: 0, n: 0 });
+});

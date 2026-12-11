@@ -80,6 +80,11 @@ export function rankedIdeas(run: Run): Ranked {
   };
 }
 
+/** How many plain-AI ideas sit closer to the mean than z: "further out than k of n". */
+export function furtherThan(z: number, baseline: number[]): { k: number; n: number } {
+  return { k: baseline.filter((b) => b < z).length, n: baseline.length };
+}
+
 // ---------------------------------------------------------------- court chart
 
 export interface CourtOptions {
