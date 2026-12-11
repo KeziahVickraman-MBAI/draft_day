@@ -8,6 +8,7 @@ Runs locally with fastembed (ONNX, no API key). The model downloads once on firs
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 from functools import lru_cache
 
@@ -17,6 +18,9 @@ from pydantic import BaseModel, Field
 SERVICE = "draft-day-embed"
 MODEL_NAME = os.environ.get("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 MAX_TEXTS = 2000
+# The model ships inside the deployment (backend/model_cache), so nothing is downloaded at
+# runtime. This matters on serverless, where the first download can hang or time out.
+BUNDLED_CACHE = Path(__file__).parent / "model_cache"
 
 
 @asynccontextmanager
@@ -40,6 +44,12 @@ class EmbedRequest(BaseModel):
 
 @lru_cache(maxsize=1)
 def get_model():
+    if BUNDLED_CACHE.is_dir() and MODEL_NAME == "BAAI/bge-small-en-v1.5":
+        os.environ["HF_HUB_OFFLINE"] = "1"  # never try the network for the bundled model
+        from fastembed import TextEmbedding
+
+        return TextEmbedding(model_name=MODEL_NAME, cache_dir=str(BUNDLED_CACHE))
+
     from fastembed import TextEmbedding
 
     return TextEmbedding(model_name=MODEL_NAME)
