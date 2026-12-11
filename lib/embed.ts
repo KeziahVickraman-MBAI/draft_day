@@ -1,5 +1,5 @@
 // Vectors for the novelty index: the local embedding service if it is up, else TF-IDF.
-import { embedUrl } from "./env.ts";
+import { embedEndpoint, embedUrl } from "./env.ts";
 import { tfidfVectors, type Vec } from "./novelty.ts";
 
 export interface Embedded {
@@ -15,7 +15,7 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
   let foreign = false;
   if (process.env.EMBED_DISABLE !== "1") {
     try {
-      const res = await fetchImpl(`${embedUrl()}/embed`, {
+      const res = await fetchImpl(embedEndpoint("embed"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ texts }),
@@ -46,7 +46,7 @@ export async function embedTexts(texts: string[], fetchImpl: typeof fetch = fetc
 
 export async function embedHealth(fetchImpl: typeof fetch = fetch): Promise<{ up: boolean; model?: string; foreign?: boolean }> {
   try {
-    const res = await fetchImpl(`${embedUrl()}/health`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetchImpl(embedEndpoint("health"), { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return { up: false };
     const j = (await res.json()) as { service?: string; model?: string };
     if (j.service !== SERVICE) return { up: false, foreign: true };

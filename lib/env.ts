@@ -55,3 +55,10 @@ export function claudeEffort(kind: "ideas" | "scouts"): Effort {
 export function embedUrl(): string {
   return process.env.EMBED_URL || "http://127.0.0.1:8787";
 }
+
+// On Vercel, EMBED_URL is injected by the `app` service binding and may carry a path
+// prefix, so join with a trailing slash instead of string concatenation.
+export function embedEndpoint(path: "embed" | "health"): string {
+  const base = embedUrl();
+  return new URL(path, base.endsWith("/") ? base : `${base}/`).toString();
+}
