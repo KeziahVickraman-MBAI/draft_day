@@ -137,6 +137,8 @@ export async function dealCards(run: Run): Promise<Run> {
     prompt: loadPrompt("cards", { brief: briefText(run.brief) }),
     schema: CardsOutSchema,
     purpose: "ideas",
+    effort: "low",
+    maxTokens: 2000,
     mock: () => mockCards(run.brief, dealNo),
   });
   log(run, res.entry, res.fellBack);

@@ -14,6 +14,9 @@ export interface AskOptions<T> {
   schema: z.ZodType<T>;
   purpose: "ideas" | "scouts"; // ideas ≈ temperature 1.0, scouts ≈ 0.3
   mock: () => T;
+  /** Small, quick jobs (e.g. dealing cards) can ask for less thinking and a smaller output cap. */
+  effort?: "low" | "medium" | "high";
+  maxTokens?: number;
 }
 
 export interface AskResult<T> {
@@ -47,8 +50,8 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
 
   try {
     if (lane.kind === "claude") {
-      const effort = claudeEffort(purpose);
-      const { data, raw } = await callClaude(lane.model, prompt, schema, effort);
+      const effort = opts.effort ?? claudeEffort(purpose);
+      const { data, raw } = await callClaude(lane.model, prompt, schema, effort, opts.maxTokens);
       return {
         data,
         fellBack: false,
@@ -56,7 +59,7 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
       };
     }
     const temperature = TEMPERATURE[purpose];
-    const { data, raw } = await callHF(lane.model, prompt, schema, temperature);
+    const { data, raw } = await callHF(lane.model, prompt, schema, temperature, opts.maxTokens);
     return { data, fellBack: false, entry: { ...base, settings: `temperature=${temperature}`, response: raw, mock: false } };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -89,13 +92,14 @@ async function callClaude<T>(
   prompt: LoadedPrompt,
   schema: z.ZodType<T>,
   effort: "low" | "medium" | "high",
+  maxTokens = 16000,
 ): Promise<{ data: T; raw: string }> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
   const client = new Anthropic();
   const res = await client.beta.messages.parse({
     model,
-    max_tokens: 16000,
+    max_tokens: maxTokens,
     system: prompt.system || undefined,
     messages: [{ role: "user", content: prompt.user }],
     // On a safety decline the API re-runs the request on a fallback model inside the same call.
@@ -116,6 +120,7 @@ async function callHF<T>(
   prompt: LoadedPrompt,
   schema: z.ZodType<T>,
   temperature: number,
+  maxTokens = 4000,
 ): Promise<{ data: T; raw: string }> {
   const res = await fetch("https://router.huggingface.co/v1/chat/completions", {
     method: "POST",
@@ -123,7 +128,7 @@ async function callHF<T>(
     body: JSON.stringify({
       model,
       temperature,
-      max_tokens: 4000,
+      max_tokens: maxTokens,
       messages: [
         ...(prompt.system ? [{ role: "system", content: prompt.system }] : []),
         { role: "user", content: prompt.user + "\n\nReply with the JSON only." },
