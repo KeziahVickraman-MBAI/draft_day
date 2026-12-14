@@ -125,6 +125,12 @@ export interface Sheet {
   risk: string;
   riskTest: string;
   supervisorQuestions: string[];
+  // sheet.v3 onwards (sheets built before 15 Dec lack them)
+  expected?: string;
+  nullResult?: string;
+  milestones?: string[];
+  ethics?: string[];
+  searchTerms?: string[]; // suggested by the model: search phrases, never sources
 }
 
 export type Label = "Crowded" | "Familiar" | "Fresh" | "Rare" | "Uncharted";
@@ -190,6 +196,7 @@ export interface RunV2 {
   chatlog: ChatEntryV2[];
   log: LogEntry[];
   notices: string[];
+  rev?: number; // bumped on every server save; the newer of the server and browser copies wins
 }
 
 // ---------- model output schemas ----------
@@ -224,5 +231,11 @@ export const SheetOutSchema = z.object({
   risk: z.string(),
   riskTest: z.string(),
   supervisorQuestions: z.array(z.string()),
+  // v3 fields default to empty, so a reply that skips one still gives a sheet
+  expected: z.string().default(""),
+  nullResult: z.string().default(""),
+  milestones: z.array(z.string()).default([]),
+  ethics: z.array(z.string()).default([]),
+  searchTerms: z.array(z.string()).default([]),
 });
 export type SheetOut = z.infer<typeof SheetOutSchema>;

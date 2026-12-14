@@ -24,11 +24,11 @@ const ACTIONS: Record<string, (run: RunV2, p: P) => RunV2 | Promise<RunV2>> = {
   setMyQuestion: async (r, p) => E.measure(E.setMyQuestion(r, str(p.ideaId), str(p.question), typeof p.whyNew === "string" ? p.whyNew : undefined)),
   confirmPitch: (r) => E.confirmPitch(r),
   reopenPitch: (r) => E.reopenPitch(r),
-  draftCard: (r, p) => D.draftCard(r, str(p.ideaId)),
+  draftCard: (r, p) => D.draftCard(r, str(p.ideaId), { scout: p.scout !== false }),
   releaseCard: (r, p) => D.releaseCard(r, str(p.ideaId)),
   rescout: (r, p) => D.rescout(r, str(p.ideaId)),
-  swapDraft: (r, p) => D.swapDraft(r, str(p.out), str(p.into)),
-  mergeCards: (r, p) => D.mergeCards(r, str(p.a), str(p.b)),
+  swapDraft: (r, p) => D.swapDraft(r, str(p.out), str(p.into), { scout: p.scout !== false }),
+  mergeCards: (r, p) => D.mergeCards(r, str(p.a), str(p.b), { scout: p.scout !== false }),
   setFinalPick: (r, p) => D.setFinalPick(r, str(p.ideaId)),
   buildSheet: (r) => D.buildSheet(r),
   editLog: (r, p) => {
@@ -46,9 +46,16 @@ const g = globalThis as unknown as { __draftDayV2?: Map<string, RunV2> };
 const runs: Map<string, RunV2> = g.__draftDayV2 ?? (g.__draftDayV2 = new Map());
 export const clearRuns = () => runs.clear();
 
+/**
+ * The browser sends its copy with every request. On Vercel each request can land on a different server instance whose
+ * memory holds an older copy (or none), so the stored copy is used only when it is strictly newer (rev) than the
+ * browser's, e.g. a second tab. Without a snapshot the stored copy is used.
+ */
 function resolve(id?: string, snapshot?: RunV2): RunV2 | undefined {
-  if (id && runs.has(id)) return structuredClone(runs.get(id)!);
-  if (snapshot?.version === 2 && snapshot.id && Array.isArray(snapshot.ideas)) return normalize(structuredClone(snapshot));
+  const stored = id ? runs.get(id) : undefined;
+  const snap = snapshot?.version === 2 && snapshot.id && Array.isArray(snapshot.ideas) && (!id || snapshot.id === id) ? snapshot : undefined;
+  if (stored && (!snap || (stored.rev ?? 0) > (snap.rev ?? 0))) return structuredClone(stored);
+  if (snap) return normalize(structuredClone(snap));
   return undefined;
 }
 
@@ -58,17 +65,22 @@ function normalize(run: RunV2): RunV2 {
   run.scouting = run.scouting && typeof run.scouting === "object" ? run.scouting : {};
   for (const [k, v] of Object.entries(run.scouting)) if (!v || !Array.isArray((v as { takes?: unknown }).takes)) delete run.scouting[k];
   run.literature = run.literature && typeof run.literature === "object" ? run.literature : {};
+  run.chatlog = Array.isArray(run.chatlog) ? run.chatlog : [];
+  run.log = Array.isArray(run.log) ? run.log : [];
+  run.notices = Array.isArray(run.notices) ? run.notices : [];
+  run.rev = typeof run.rev === "number" ? run.rev : 0;
   return run;
 }
 
 export interface ActionResult {
   status: number;
-  body: { run?: RunV2; error?: string; maxRound?: number };
+  body: { run?: RunV2; error?: string; maxRound?: number; patch?: D.ScoutPatch };
 }
 
 export async function runAction(body: { action?: string; runId?: string; snapshot?: RunV2; payload?: P }): Promise<ActionResult> {
   const save = (run: RunV2) => {
     run.updatedAt = new Date().toISOString();
+    run.rev = (run.rev ?? 0) + 1;
     runs.set(run.id, run);
     return { status: 200, body: { run, maxRound: E.maxRound(run) } };
   };
@@ -79,6 +91,18 @@ export async function runAction(body: { action?: string; runId?: string; snapsho
     } catch (err) {
       console.error("[draft-day v2] sample night failed:", err instanceof Error ? err.message : err);
       return { status: 500, body: { error: "Could not build the example night." } };
+    }
+  }
+  if (body.action === "scoutCard") {
+    // background scouting: returns a patch and saves nothing (see scoutPatch)
+    const run = resolve(body.runId, body.snapshot);
+    if (!run) return { status: 404, body: { error: "Run not found. Start a new night." } };
+    try {
+      return { status: 200, body: { patch: await D.scoutPatch(run, str(body.payload?.ideaId), body.payload?.force === true) } };
+    } catch (err) {
+      if (err instanceof E.GateError) return { status: 409, body: { error: err.message } };
+      console.error("[draft-day v2] scouting failed:", err instanceof Error ? err.message : err);
+      return { status: 500, body: { error: "The scouts could not be reached. Your night is unchanged." } };
     }
   }
   const fn = ACTIONS[body.action || ""];

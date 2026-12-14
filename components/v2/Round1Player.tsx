@@ -66,8 +66,9 @@ export function Round1Player({ ctx }: { ctx: Ctx2 }) {
   const lockIn = async () => {
     if (dirty && !(await act("updatePlayer", { player: p }))) return;
     if (await act("confirmPlayer")) {
-      if (!run.deck.length) await act("dealDeck");
+      // go straight to the deck, so the shuffle plays while the cards are written
       go(2);
+      if (!run.deck.length) await act("dealDeck");
     }
   };
 

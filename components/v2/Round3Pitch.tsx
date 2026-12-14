@@ -3,7 +3,7 @@ import { useState } from "react";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
 import { LABELS, type IdeaCard, type Label } from "@/lib/v2/types.ts";
 import { needsQuestion } from "@/lib/novelty.ts";
-import { Button, IdeaView, LabelChip, RoundTitle } from "./bits";
+import { Button, IdeaView, LabelChip, RoundTitle, FaceDownCards } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 import { Pitch } from "./Pitch";
 
@@ -121,6 +121,12 @@ export function Round3Pitch({ ctx }: { ctx: Ctx2 }) {
           ) : null}
         </aside>
       </div>
+
+      {busy === "goStranger" || busy === "backToSensible" ? (
+        <div className="mt-8">
+          <FaceDownCards n={run.locked.length === 4 ? 1 : 6} label={busy === "goStranger" ? "Dealing stranger cards" : "Dealing sensible cards"} />
+        </div>
+      ) : null}
 
       <div className="mt-8 flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-xl font-bold">{filter === "all" ? `All ${onPitch.length} cards, furthest out first` : `${filter}: ${shown.length}`}</h3>

@@ -188,6 +188,7 @@ async function runBaseline(run: RunV2) {
           prompt: loadPrompt("baseline"),
           schema: BaselineOutSchema,
           purpose: "ideas",
+          timeoutMs: 120_000,
           mock: () => ({ ideas: MOCK_BASELINE_RUNS[r % MOCK_BASELINE_RUNS.length] }),
         }).then((res) => {
           logChat(run, res.entry, "none: plain prompt, no player card, no memory", res.fellBack);
@@ -216,7 +217,6 @@ const LEVEL_TEXT: Record<string, string> = {
 
 export async function makeIdeas(run: RunV2): Promise<RunV2> {
   const hand = needHand(run);
-  if (!hasBaseline(run)) await runBaseline(run);
   const lane: Lane = laneFor(run);
   const dealtKeys = run.ideas.map((i) => i.scriptKey).filter((k): k is string => Boolean(k));
   // never deal the same combination twice in one night
@@ -233,7 +233,9 @@ export async function makeIdeas(run: RunV2): Promise<RunV2> {
         ? "All four cards are locked and that idea is already dealt. Unlock a card to deal more."
         : "Every combination of these cards is already on the pitch. Unlock or swap a card, or deal a new deck.",
     );
-  const res = await ask({
+  // the plain-prompt baseline (first deal only) runs alongside the idea call, so the first deal is not twice as slow
+  const base = hasBaseline(run) ? null : runBaseline(run);
+  const resP = ask({
     step: `2 Deck: make idea cards (${run.level < 0 ? "sensible" : run.level ? `stranger ${run.level}` : "normal"})`,
     lane,
     prompt: loadPrompt("idea", {
@@ -247,6 +249,8 @@ export async function makeIdeas(run: RunV2): Promise<RunV2> {
     purpose: "ideas",
     mock: () => mockIdeas(list, run.level),
   });
+  if (base) await base;
+  const res = await resP;
   logChat(run, res.entry, `player card + ${list.length} card combinations (listed in the prompt)`, false);
   if (res.fellBack) {
     // never fill a failed live call with stitched template text: deal nothing and say so

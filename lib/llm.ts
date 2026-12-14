@@ -17,6 +17,8 @@ export interface AskOptions<T> {
   /** Small, quick jobs (e.g. dealing cards) can ask for less thinking and a smaller output cap. */
   effort?: "low" | "medium" | "high";
   maxTokens?: number;
+  /** Give up on a live call after this long (then the step fails cleanly instead of hanging the request). */
+  timeoutMs?: number;
 }
 
 export interface AskResult<T> {
@@ -40,6 +42,9 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
   };
 
   if (lane.kind === "mock") {
+    // MOCK_DELAY_MS lets me see the waiting screens locally; never set in tests or on the demo
+    const delay = Number(process.env.MOCK_DELAY_MS) || 0;
+    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
     const data = opts.mock();
     return {
       data,
@@ -51,7 +56,7 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
   try {
     if (lane.kind === "claude") {
       const effort = opts.effort ?? claudeEffort(purpose);
-      const { data, raw } = await callClaude(lane.model, prompt, schema, effort, opts.maxTokens);
+      const { data, raw } = await callClaude(lane.model, prompt, schema, effort, opts.maxTokens, opts.timeoutMs);
       return {
         data,
         fellBack: false,
@@ -59,7 +64,7 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
       };
     }
     const temperature = TEMPERATURE[purpose];
-    const { data, raw } = await callHF(lane.model, prompt, schema, temperature, opts.maxTokens);
+    const { data, raw } = await callHF(lane.model, prompt, schema, temperature, opts.maxTokens, opts.timeoutMs);
     return { data, fellBack: false, entry: { ...base, settings: `temperature=${temperature}`, response: raw, mock: false } };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -81,7 +86,7 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
 /** Never let a key leak into the chatlog or the browser. */
 export function redact(s: string): string {
   let out = s;
-  for (const k of [process.env.ANTHROPIC_API_KEY, process.env.HF_TOKEN, process.env.OPENALEX_API_KEY]) {
+  for (const k of [process.env.ANTHROPIC_API_KEY, process.env.HF_TOKEN, process.env.OPENALEX_API_KEY, process.env.SEMANTIC_SCHOLAR_API_KEY]) {
     if (k && k.length > 6) out = out.split(k).join("[redacted]");
   }
   return out.replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]").replace(/hf_[A-Za-z0-9]{10,}/g, "[redacted]");
@@ -93,10 +98,12 @@ async function callClaude<T>(
   schema: z.ZodType<T>,
   effort: "low" | "medium" | "high",
   maxTokens = 16000,
+  timeoutMs = 150_000,
 ): Promise<{ data: T; raw: string }> {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const { betaZodOutputFormat } = await import("@anthropic-ai/sdk/helpers/beta/zod");
-  const client = new Anthropic();
+  // a hard ceiling per call (one retry inside it at most), so one slow call can't run past the route's 300 s limit
+  const client = new Anthropic({ timeout: timeoutMs, maxRetries: 1 });
   const res = await client.beta.messages.parse({
     model,
     max_tokens: maxTokens,
@@ -106,7 +113,7 @@ async function callClaude<T>(
     // Haiku has no server-side fallback, so leave it off there (a decline then falls back to sample data).
     ...(model.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"] as ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
     output_config: { format: betaZodOutputFormat(schema), effort },
-  });
+  }, { signal: AbortSignal.timeout(timeoutMs) }); // the ceiling covers the retry too
   if (res.stop_reason === "refusal") throw new Error("model declined the request");
   if (res.stop_reason === "max_tokens") throw new Error("response hit max_tokens");
   const raw = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
@@ -121,6 +128,7 @@ async function callHF<T>(
   schema: z.ZodType<T>,
   temperature: number,
   maxTokens = 4000,
+  timeoutMs = 120_000,
 ): Promise<{ data: T; raw: string }> {
   const res = await fetch("https://router.huggingface.co/v1/chat/completions", {
     method: "POST",
@@ -134,7 +142,7 @@ async function callHF<T>(
         { role: "user", content: prompt.user + "\n\nReply with the JSON only." },
       ],
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`HF router ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };

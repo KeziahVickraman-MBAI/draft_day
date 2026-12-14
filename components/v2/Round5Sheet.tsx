@@ -7,7 +7,7 @@ import { searchedNames, sheetMarkdown, workUrl } from "@/lib/v2/sheet.ts";
 import { Button, Checked, LabelChip, MeterBar, RoundTitle } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
-function Part({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+function Part({ n, title, children }: { n?: number; title: string; children: ReactNode }) {
   return (
     <section className="break-inside-avoid border-t border-hair pt-4">
       <h3 className="flex items-baseline gap-2 text-sm font-bold uppercase tracking-[0.12em] text-accent">
@@ -25,7 +25,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
   if (!sh || !idea || sh.ideaId !== run.finalPick) {
     return (
       <section>
-        <RoundTitle round={5} title="Your reference sheet" lede="One page for your supervisor: the idea, why it's new, the closest real work, data, method, first steps and risks." />
+        <RoundTitle round={5} title="Your reference sheet" lede="For your supervisor: the idea, why it's new, the closest real work, data, method, first steps, milestones and risks." />
         <div className="rounded-2xl border-2 border-dashed border-ink/25 p-6">
           <p>{run.finalPick ? "Your final pick changed. Build the sheet again from the draft." : "Choose a final pick in the draft first."}</p>
           <Button className="mt-3" onClick={() => go(4)}>
@@ -39,6 +39,10 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
   const lit = sc?.lit;
   const label = run.measure?.points[idea.id]?.label;
   const live = sh.lane !== "mock";
+  const p = run.player;
+  let n = 0;
+  const next = () => ++n;
+  const DATA_NAME = { none: "no data yet", video: "video I can code", public: "public stats", club: "club access" } as const;
   const download = () => {
     const blob = new Blob([sheetMarkdown(run)], { type: "text/markdown;charset=utf-8" });
     const a = document.createElement("a");
@@ -68,7 +72,40 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
         </header>
 
         <div className="mt-6 space-y-5">
-          <Part n={1} title="Why it's not the obvious paper">
+          <Part n={next()} title="Who is asking">
+            <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9rem_1fr]">
+              {p.sport ? (
+                <>
+                  <dt className="font-bold">Sport and role</dt>
+                  <dd className={run.sample ? "" : "mine"}>{p.sport}</dd>
+                </>
+              ) : null}
+              {p.place ? (
+                <>
+                  <dt className="font-bold">Where I play</dt>
+                  <dd className={run.sample ? "" : "mine"}>{p.place}</dd>
+                </>
+              ) : null}
+              <dt className="font-bold">Data I can get</dt>
+              <dd>{p.data.length ? p.data.map((d) => DATA_NAME[d]).join(", ") : "not given"}</dd>
+              {p.methods ? (
+                <>
+                  <dt className="font-bold">Methods I know</dt>
+                  <dd className={run.sample ? "" : "mine"}>{p.methods}</dd>
+                </>
+              ) : null}
+              <dt className="font-bold">Time</dt>
+              <dd>{p.weeks} weeks</dd>
+              {p.bug ? (
+                <>
+                  <dt className="font-bold">What bugs me</dt>
+                  <dd className={run.sample ? "" : "mine"}>{p.bug}</dd>
+                </>
+              ) : null}
+            </dl>
+          </Part>
+
+          <Part n={next()} title="Why it's not the obvious paper">
             {idea.whyNew ? <p className={idea.source === "human" ? "mine" : ""}>{idea.source === "human" ? idea.whyNew : <Checked text={idea.whyNew} />}</p> : null}
             {label ? (
               <p className="mt-1 text-sm text-muted">
@@ -77,7 +114,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             ) : null}
           </Part>
 
-          <Part n={2} title="Closest existing work">
+          <Part n={next()} title="Closest existing work">
             <p>
               <Checked text={sh.closestNote} />
             </p>
@@ -102,9 +139,18 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
               <p className="mt-2 text-sm text-muted">The literature search ({lit ? searchedNames(lit) : "all APIs"}) returned nothing for &ldquo;{lit?.query}&rdquo;.</p>
             )}
             <p className="mt-2 text-xs text-muted">Only works returned in this session by {lit ? searchedNames(lit) : "the literature APIs"} are listed, each with the API it came from{lit?.query ? ` (searched for “${lit.query}”)` : ""}.</p>
+            {sh.searchTerms?.length ? (
+              <div className="mt-3">
+                <div className="text-sm font-bold">Searches to run next</div>
+                <p className="mt-1 text-sm">
+                  <Checked text={sh.searchTerms.map((t) => `“${t}”`).join(" · ")} />
+                </p>
+                <p className="text-xs text-muted">Search phrases suggested by {live ? "the model" : "Draft Day"}, not sources.</p>
+              </div>
+            ) : null}
           </Part>
 
-          <Part n={3} title="Data">
+          <Part n={next()} title="Data">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <div className="text-sm font-bold">What exists</div>
@@ -130,16 +176,26 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             <p className="mt-2 text-xs text-muted">{live ? "Data sources named by the model are unverified: check each one exists and that you may use it." : "Check each source exists and that you may use it."}</p>
           </Part>
 
-          <Part n={4} title="Method and identification">
+          <Part n={next()} title="Method and identification">
             <p>
               <Checked text={sh.method} />
             </p>
             <p className="mt-2">
               <Checked text={sh.identification} />
             </p>
+            {sh.expected ? (
+              <p className="mt-2">
+                <strong>What I expect.</strong> <Checked text={sh.expected} />
+              </p>
+            ) : null}
+            {sh.nullResult ? (
+              <p className="mt-1">
+                <strong>If there is no effect.</strong> <Checked text={sh.nullResult} />
+              </p>
+            ) : null}
           </Part>
 
-          <Part n={5} title="First three steps (next two weeks)">
+          <Part n={next()} title="First three steps (next two weeks)">
             <ol className="list-decimal space-y-1 pl-5">
               {sh.steps.map((s, k) => (
                 <li key={k}>
@@ -149,7 +205,19 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             </ol>
           </Part>
 
-          <Part n={6} title="Biggest risk, and how to test it early">
+          {sh.milestones?.length ? (
+            <Part n={next()} title={`Milestones to week ${p.weeks}`}>
+              <ul className="space-y-1">
+                {sh.milestones.map((m, k) => (
+                  <li key={k}>
+                    <Checked text={m} />
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          ) : null}
+
+          <Part n={next()} title="Biggest risk, and how to test it early">
             <p>
               <strong>Risk.</strong> <Checked text={sh.risk} />
             </p>
@@ -158,7 +226,19 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             </p>
           </Part>
 
-          <Part n={7} title="Questions for my supervisor">
+          {sh.ethics?.length ? (
+            <Part n={next()} title="Ethics and permissions">
+              <ul className="list-disc space-y-1 pl-5">
+                {sh.ethics.map((e, k) => (
+                  <li key={k}>
+                    <Checked text={e} />
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          ) : null}
+
+          <Part n={next()} title="Questions for my supervisor">
             <ul className="list-disc space-y-1 pl-5">
               {sh.supervisorQuestions.map((q, k) => (
                 <li key={k}>
@@ -169,7 +249,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
           </Part>
 
           {sc?.takes.length ? (
-            <Part n={8} title="What the scouts said">
+            <Part n={next()} title="What the scouts said">
               <ul className="space-y-1.5 text-sm">
                 {sc.takes.map((t) => {
                   const def = SCOUTS.find((s) => s.id === t.scout)!;
@@ -196,7 +276,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
         </footer>
       </article>
 
-      <div className="no-print sticky bottom-3 z-10 mx-auto mt-6 flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-hair bg-white/95 p-3 shadow-lg backdrop-blur">
+      <div className="no-print z-10 mx-auto mt-6 sm:sticky sm:bottom-3 flex max-w-3xl flex-wrap items-center gap-3 rounded-2xl border border-hair bg-white/95 p-3 shadow-lg backdrop-blur">
         <Button onClick={() => window.print()}>Download PDF</Button>
         <Button kind="secondary" onClick={download}>
           Download Markdown
@@ -204,7 +284,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
         <Button kind="ghost" onClick={() => go(4)}>
           Back to the draft
         </Button>
-        <span className="text-xs text-muted">PDF opens your print dialog: choose &ldquo;Save as PDF&rdquo;.</span>
+        <span className="hidden text-xs text-muted sm:inline">PDF opens your print dialog: choose &ldquo;Save as PDF&rdquo;.</span>
       </div>
     </section>
   );

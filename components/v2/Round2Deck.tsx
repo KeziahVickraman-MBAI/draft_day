@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import type { CardType } from "@/lib/v2/types.ts";
-import { Button, CARD_HINT, CARD_NAME, CardFace, IdeaView, RoundTitle, ThrowBall } from "./bits";
+import { Button, CARD_HINT, CARD_NAME, CardFace, FaceDownCards, IdeaView, RoundTitle, ShufflingDeck, ThrowBall } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
 const SLOTS: CardType[] = ["question", "setting", "method", "wildcard"];
@@ -32,6 +32,7 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
   const made = run.ideas.filter((i) => i.source === "ai-draftday");
   const latest = made.filter((i) => i.dealt === run.batches);
   const dealing = busy === "makeIdeas";
+  const shuffling = busy === "dealDeck";
   const coreLocked = (["question", "setting", "method"] as CardType[]).every((t) => run.locked.includes(t)) && !run.locked.includes("wildcard");
   const fresh = hand ? SLOTS.map((t) => hand[t]).filter((id): id is string => Boolean(id) && !thrown.has(id!)) : [];
   useEffect(() => {
@@ -44,9 +45,11 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
     return (
       <section>
         <RoundTitle round={2} title="Deal the deck" lede="Four piles: a question, a setting, a method and a wildcard. You get one card from each; combine them into ideas." />
-        <Button busy={busy === "dealDeck"} onClick={() => act("dealDeck")}>
-          Deal the deck
-        </Button>
+        {shuffling ? (
+          <ShufflingDeck />
+        ) : (
+          <Button onClick={() => act("dealDeck")}>{run.deals ? "Deal the deck again" : "Deal the deck"}</Button>
+        )}
       </section>
     );
   }
@@ -63,7 +66,8 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
         </Button>
       </RoundTitle>
 
-      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+      {shuffling ? <ShufflingDeck label="Shuffling a new deck" /> : null}
+      <div className={`grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4 ${shuffling ? "hidden" : ""}`}>
         {SLOTS.map((t, k) => {
           const c = byId(hand[t]);
           const locked = run.locked.includes(t);
@@ -147,7 +151,11 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
         )}
       </div>
 
-      {latest.length ? (
+      {dealing ? (
+        <div className="mt-8">
+          <FaceDownCards n={run.locked.length === 4 ? 1 : 6} label="Writing your idea cards" />
+        </div>
+      ) : latest.length ? (
         <div className="mt-8">
           <h3 className="text-xl font-bold">Just dealt</h3>
           <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">

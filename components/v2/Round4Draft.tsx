@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
 import { SCOUTS } from "@/lib/v2/scouts.ts";
 import type { IdeaCard, LitCheck, Scouting } from "@/lib/v2/types.ts";
-import { Button, Checked, EchoChip, LabelChip, MeterBar, RoundTitle } from "./bits";
+import { Ball, Button, Checked, EchoChip, LabelChip, MeterBar, RoundTitle } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
 const SPREAD = {
@@ -103,8 +103,31 @@ function ScoutRows({ sc }: { sc: Scouting }) {
   );
 }
 
+/** Inline wait on a team card while its scouts work in the background: the rest of the draft stays usable. */
+function Watching() {
+  return (
+    <div role="status" aria-live="polite" className="mt-3 rounded-xl bg-ink p-3 text-white">
+      <div className="flex items-center gap-3">
+        <div className="relative h-7 w-24 shrink-0 overflow-hidden" aria-hidden>
+          <span className="absolute inset-x-0 bottom-0 h-px bg-white/50" />
+          <span className="bounce-x absolute bottom-0 left-0" style={{ "--run": "72px" } as React.CSSProperties}>
+            <span className="bounce-y block">
+              <Ball size={16} />
+            </span>
+          </span>
+        </div>
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-light">Scouts watching the tape</p>
+          <p className="text-xs text-white/75">Searching six literature databases; four scouts, two looks each. Keep drafting.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: number; team: IdeaCard[] }) {
-  const { run, act, busy } = ctx;
+  const { run, act, busy, scoutAgain } = ctx;
+  const watching = ctx.scouting.includes(idea.id);
   const [combining, setCombining] = useState(false);
   const [over, setOver] = useState(false);
   const sc = run.scouting[idea.id];
@@ -141,11 +164,13 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
       <p className={`mt-1 text-[15px] leading-relaxed ${idea.source === "human" ? "mine" : ""}`}>{idea.source === "human" ? idea.question : <Checked text={idea.question} />}</p>
       {idea.mergedFrom ? <p className="mt-1 text-xs font-semibold text-muted">Combo of {idea.mergedFrom.join(" + ")}</p> : null}
 
-      {sc?.takes.length ? (
+      {watching ? (
+        <Watching />
+      ) : sc?.takes.length ? (
         <>
           <ScoutRows sc={sc} />
           {sc.lit.status === "offline" ? (
-            <Button kind="secondary" className="mt-2" busy={busy === "rescout"} onClick={() => act("rescout", { ideaId: idea.id })}>
+            <Button kind="secondary" className="mt-2" onClick={() => scoutAgain(idea.id)}>
               Check the literature again
             </Button>
           ) : null}
@@ -153,7 +178,7 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
       ) : (
         <div className="mt-3 rounded-xl bg-wash p-3 text-sm">
           <p>The scouts have not seen this card yet.</p>
-          <Button kind="secondary" className="mt-2" busy={busy === "rescout"} onClick={() => act("rescout", { ideaId: idea.id })}>
+          <Button kind="secondary" className="mt-2" onClick={() => scoutAgain(idea.id)}>
             Ask the scouts again
           </Button>
         </div>
@@ -163,25 +188,25 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
         <button
           type="button"
           aria-pressed={final}
-          disabled={!sc?.takes.length || busy === "setFinalPick"}
+          disabled={!sc?.takes.length || watching || busy !== null}
           onClick={() => act("setFinalPick", { ideaId: idea.id })}
           className={`min-h-10 w-full rounded-lg border-2 px-3 text-sm font-bold disabled:opacity-40 ${final ? "border-accent bg-accent text-white" : "border-ink/20 hover:border-ink"}`}
         >
-          {final ? "My final pick" : "Make this my final pick"}
+          {final ? "My final pick" : watching ? "Final pick after the scouts" : "Make this my final pick"}
         </button>
         {others.length ? (
           <button type="button" aria-expanded={combining} onClick={() => setCombining(!combining)} className="min-h-10 rounded-lg border-2 border-ink/20 px-3 text-sm font-bold hover:border-ink">
             Combine with…
           </button>
         ) : null}
-        <button type="button" disabled={busy === "releaseCard"} onClick={() => act("releaseCard", { ideaId: idea.id })} className="min-h-10 rounded-lg px-3 text-sm font-semibold text-muted hover:text-ink">
+        <button type="button" disabled={busy !== null} onClick={() => act("releaseCard", { ideaId: idea.id })} className="min-h-10 rounded-lg px-3 disabled:opacity-40 text-sm font-semibold text-muted hover:text-ink">
           Release
         </button>
       </div>
       {combining ? (
         <div className="mt-2 flex flex-wrap gap-2 rounded-xl bg-wash p-2">
           {others.map((o) => (
-            <Button key={o.id} kind="secondary" busy={busy === "mergeCards"} onClick={() => act("mergeCards", { a: idea.id, b: o.id })}>
+            <Button key={o.id} kind="secondary" disabled={busy !== null} busy={busy === "mergeCards"} onClick={() => act("mergeCards", { a: idea.id, b: o.id })}>
               {o.code}: {o.title.length > 28 ? `${o.title.slice(0, 28)}…` : o.title}
             </Button>
           ))}
@@ -193,7 +218,7 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
 }
 
 export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
-  const { run, act, busy, go } = ctx;
+  const { run, act, busy, go, scouting } = ctx;
   const [pending, setPending] = useState<string | null>(null);
   const m = run.measure;
   if (!m || !run.pitchConfirmedAt) {
@@ -218,7 +243,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
       <RoundTitle
         round={4}
         title="The draft"
-        lede="Draft three cards into your team. Four scouts react to each pick, seeing only its title and question, never who wrote it. Drag one pick onto another, or use Combine, to merge them."
+        lede="Draft three cards into your team: each pick lands at once, and four scouts react in the background, seeing only its title and question, never who wrote it. Drag one pick onto another, or use Combine, to merge them."
       />
 
       {sp ? (
@@ -234,7 +259,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
           {sp.suggestion && byId(sp.suggestion.out) && byId(sp.suggestion.in) ? (
             <span className="flex w-full flex-wrap items-center gap-2 text-sm">
               Try swapping {byId(sp.suggestion.out)!.code} for {byId(sp.suggestion.in)!.code}, the card on the pitch furthest from your other two.
-              <Button kind="secondary" busy={busy === "swapDraft"} onClick={() => act("swapDraft", { out: sp.suggestion!.out, into: sp.suggestion!.in })}>
+              <Button kind="secondary" disabled={busy !== null} busy={busy === "swapDraft"} onClick={() => act("swapDraft", { out: sp.suggestion!.out, into: sp.suggestion!.in })}>
                 Swap them
               </Button>
             </span>
@@ -273,7 +298,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
               </div>
               <Button
                 kind="secondary"
-                disabled={full || busy === "draftCard"}
+                disabled={full || busy !== null}
                 busy={busy === "draftCard" && pending === i.id}
                 onClick={async () => {
                   setPending(i.id);
@@ -291,7 +316,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
 
       <div className="no-print sticky bottom-3 z-10 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-hair bg-white/95 p-3 shadow-lg backdrop-blur">
         <Button
-          disabled={!final}
+          disabled={!final || scouting.includes(final.id) || (busy !== null && busy !== "buildSheet")}
           busy={busy === "buildSheet"}
           onClick={async () => {
             if (await act("buildSheet")) go(5);
@@ -299,8 +324,8 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
         >
           Build my reference sheet
         </Button>
-        <span className="text-sm text-muted">
-          {final ? `For ${final.code}: ${final.title}` : team.length ? "Choose your final pick from your team." : "Draft up to three cards, then choose your final pick."}
+        <span className="min-w-0 basis-full text-xs text-muted sm:basis-0 sm:flex-1 sm:text-sm">
+          {final ? `For ${final.code}: ${final.title}` : scouting.length ? `Scouts watching ${scouting.length === 1 ? "one card" : `${scouting.length} cards`}. Pick your final card once they report.` : team.length ? "Choose your final pick from your team." : "Draft up to three cards, then choose your final pick."}
         </span>
       </div>
     </section>

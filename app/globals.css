@@ -68,10 +68,16 @@ textarea, input, select { font: inherit; }
 .slot-in { animation: slot-in 420ms cubic-bezier(.2,.8,.2,1) both; }
 .fill { animation: fill 700ms cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
 
+/* waiting for a deal: the four piles riffle-shuffle, and face-down idea cards wait to be turned */
+@keyframes riffle { 0%, 100% { transform: translate(0, 0) rotate(0deg); } 25% { transform: translate(var(--rx, -18px), -10px) rotate(var(--rr, -6deg)); } 50% { transform: translate(0, -2px) rotate(0deg); } 75% { transform: translate(calc(var(--rx, -18px) * -1), -10px) rotate(calc(var(--rr, -6deg) * -1)); } }
+@keyframes waiting { 0%, 100% { opacity: 0.55; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
+.riffle { animation: riffle 1.1s ease-in-out infinite; }
+.waiting { animation: waiting 1.6s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .deal, .flip, .pop, .caught, .kick, .slot-in, .fill { animation: none; }
   .throw-ball { display: none; }
-  .bounce-x, .bounce-y, .needle, .scan { animation: none; }
+  .bounce-x, .bounce-y, .needle, .scan, .riffle, .waiting { animation: none; }
 }
 
 /* Round 5: printing the reference sheet prints only the sheet */

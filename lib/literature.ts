@@ -29,7 +29,12 @@ export function enabledSources(): LitSource[] {
 const offlineAll = () => process.env.LITERATURE_OFFLINE === "1" || process.env.OPENALEX_OFFLINE === "1";
 
 async function getJson(url: string, fetchImpl: typeof fetch, headers: Record<string, string> = {}): Promise<unknown> {
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "application/json", ...headers } });
+  let res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "application/json", ...headers } });
+  if (res.status === 429) {
+    // rate-limited (keyless use): one short wait and a second try
+    await new Promise((r) => setTimeout(r, 1200));
+    res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "application/json", ...headers } });
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

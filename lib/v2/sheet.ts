@@ -28,6 +28,16 @@ export function sheetMarkdown(run: RunV2): string {
   const list = (xs: string[]) => xs.map((x) => `- ${checked(x)}`);
   lines.push(`# ${idea.source === "human" ? idea.title : checked(idea.title)}`, "", `**Research question.** ${idea.source === "human" ? idea.question : checked(idea.question)}`, "");
   lines.push(`*Draft Day reference sheet, ${date}. Idea ${idea.code}${idea.source === "human" ? " (my own idea)" : idea.mergedFrom ? ` (combo of ${idea.mergedFrom.join(" + ")})` : " (dealt by Draft Day)"}.${run.sample ? " Sample data." : ""}*`, "");
+  const p = run.player;
+  const dataName = { none: "no data yet", video: "video I can code", public: "public stats", club: "club access" } as const;
+  lines.push("## Who is asking", "");
+  if (p.sport) lines.push(`- **Sport and role:** ${p.sport}`);
+  if (p.place) lines.push(`- **Where I play:** ${p.place}`);
+  lines.push(`- **Data I can get:** ${p.data.length ? p.data.map((d) => dataName[d]).join(", ") : "not given"}`);
+  if (p.methods) lines.push(`- **Methods I know:** ${p.methods}`);
+  lines.push(`- **Time:** ${p.weeks} weeks`);
+  if (p.bug) lines.push(`- **What bugs me:** ${p.bug}`);
+  lines.push("");
   lines.push("## Why it's not the obvious paper", "");
   if (idea.whyNew) lines.push(checked(idea.whyNew), "");
   if (label) lines.push(`On the pitch: **${label}** (${LABEL_MEANING[label].toLowerCase()}).`, "");
@@ -38,10 +48,15 @@ export function sheetMarkdown(run: RunV2): string {
     for (const w of lit.works) lines.push(`- ${formatWork(w)} <${workUrl(w)}> (via ${w.source ?? "OpenAlex"})`);
     lines.push("", `Searched for "${lit.query}" across ${searchedNames(lit)}. Only works these APIs returned in this session are listed.`, "");
   }
+  if (sh.searchTerms?.length) lines.push(`**Searches to run next** (phrases suggested by ${sh.lane === "mock" ? "Draft Day" : "the model"}, not sources): ${checked(sh.searchTerms.map((t) => `"${t}"`).join(" · "))}`, "");
   lines.push("## Data", "", "What exists (check each before relying on it):", ...list(sh.dataExists), "", "What I'd have to collect:", ...list(sh.dataCollect), "");
   lines.push("## Method and identification", "", checked(sh.method), "", checked(sh.identification), "");
+  if (sh.expected) lines.push(`**What I expect.** ${checked(sh.expected)}`, "");
+  if (sh.nullResult) lines.push(`**If there is no effect.** ${checked(sh.nullResult)}`, "");
   lines.push("## First three steps (next two weeks)", "", ...sh.steps.map((s, k) => `${k + 1}. ${checked(s)}`), "");
+  if (sh.milestones?.length) lines.push(`## Milestones to week ${p.weeks}`, "", ...list(sh.milestones), "");
   lines.push("## Biggest risk and how to test it early", "", `**Risk.** ${checked(sh.risk)}`, "", `**Early test.** ${checked(sh.riskTest)}`, "");
+  if (sh.ethics?.length) lines.push("## Ethics and permissions", "", ...list(sh.ethics), "");
   lines.push("## Questions for my supervisor", "", ...list(sh.supervisorQuestions), "");
   if (sc?.takes.length) {
     lines.push("## What the scouts said (blind: title and question only)", "");

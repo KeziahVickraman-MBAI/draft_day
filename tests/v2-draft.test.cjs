@@ -376,3 +376,167 @@ test("loose APIs keep only on-topic sports works", () => {
   assert.equal(L.relevant(w("Why do the Boys Leave School?"), "netball boys leave", "netball"), false);
   assert.equal(L.relevant(w("Two-minute suspensions and goals in elite handball"), "handball two-minute suspension", "handball"), true);
 });
+
+// ---------------------------------------------------------------- 15 Dec (night): quick drafting, sessions, sheet v3
+
+test("quick draft: a pick lands at once, unscouted, and scoutCard returns a patch without saving the run", async () => {
+  const s = await toDraft();
+  const [a] = onPitch(s.run);
+  const r = await s.act("draftCard", { ideaId: a.id, scout: false });
+  assert.equal(r.status, 200);
+  assert.ok(s.run.drafted.includes(a.id));
+  assert.equal(s.run.scouting[a.id], undefined, "no scouting yet");
+  const rev = s.run.rev;
+  const p = await runAction({ action: "scoutCard", runId: s.run.id, snapshot: s.run, payload: { ideaId: a.id } });
+  assert.equal(p.status, 200);
+  assert.equal(p.body.run, undefined, "a patch, not a run");
+  assert.equal(p.body.patch.scouting.takes.length, 4);
+  assert.ok(p.body.patch.chat.length >= 6, "scout calls go to the chatlog");
+  assert.ok(p.body.patch.chat.every((c) => !/source|human|ai-draftday/i.test(c.prompt.split("Idea")[1] ?? "")), "still blind");
+  // the stored run is untouched: same rev, still unscouted
+  const again = await runAction({ action: "dismissNotices", runId: s.run.id });
+  assert.equal(again.body.run.rev, rev + 1);
+  assert.equal(again.body.run.scouting[a.id], undefined);
+});
+
+test("a scout patch built from an older copy never undoes a draft made meanwhile", async () => {
+  const s = await toDraft();
+  const [a, b] = onPitch(s.run);
+  await s.act("draftCard", { ideaId: a.id, scout: false });
+  const older = JSON.parse(JSON.stringify(s.run)); // what the browser sent for A's scouts
+  await s.act("draftCard", { ideaId: b.id, scout: false }); // drafted while A's scouts work
+  const p = await runAction({ action: "scoutCard", runId: older.id, snapshot: older, payload: { ideaId: a.id } });
+  assert.equal(p.status, 200);
+  const now = await runAction({ action: "dismissNotices", runId: s.run.id });
+  assert.deepEqual(now.body.run.drafted, [a.id, b.id], "B is still in the team");
+});
+
+test("scouting a card that was released is refused (the browser drops the patch)", async () => {
+  const s = await toDraft();
+  const [a] = onPitch(s.run);
+  await s.act("draftCard", { ideaId: a.id, scout: false });
+  await s.act("releaseCard", { ideaId: a.id });
+  const p = await runAction({ action: "scoutCard", runId: s.run.id, snapshot: s.run, payload: { ideaId: a.id } });
+  assert.equal(p.status, 409);
+});
+
+test("final pick and the sheet wait for the scouts", async () => {
+  const s = await toDraft();
+  const [a] = onPitch(s.run);
+  await s.act("draftCard", { ideaId: a.id, scout: false });
+  assert.equal((await s.act("setFinalPick", { ideaId: a.id })).status, 409);
+  assert.equal((await s.act("buildSheet")).status, 409);
+});
+
+test("sessions: a newer browser copy beats a stale server copy; a newer server copy beats an older browser copy", async () => {
+  const s = await toDraft();
+  const [a] = onPitch(s.run);
+  const stale = JSON.parse(JSON.stringify(s.run));
+  // the browser moves on (e.g. on another server instance): its copy has a higher rev and a drafted card
+  const ahead = JSON.parse(JSON.stringify(s.run));
+  ahead.drafted = [a.id];
+  ahead.rev = stale.rev + 5;
+  const r = await runAction({ action: "dismissNotices", runId: ahead.id, snapshot: ahead });
+  assert.deepEqual(r.body.run.drafted, [a.id], "the browser copy wins");
+  // now the server copy is newer than an old snapshot from another tab
+  const r2 = await runAction({ action: "dismissNotices", runId: stale.id, snapshot: stale });
+  assert.deepEqual(r2.body.run.drafted, [a.id], "the stored copy wins over an older snapshot");
+  assert.ok(r2.body.run.rev > ahead.rev);
+});
+
+test("a snapshot for a different night is ignored", async () => {
+  const s = await toDraft();
+  const other = JSON.parse(JSON.stringify(s.run));
+  other.id = "someone-else";
+  other.rev = 999;
+  other.drafted = ["x"];
+  const r = await runAction({ action: "dismissNotices", runId: s.run.id, snapshot: other });
+  assert.equal(r.body.run.id, s.run.id);
+  assert.deepEqual(r.body.run.drafted, []);
+});
+
+test("sheet v3: who is asking (my words, verbatim), expected and null result, milestones, ethics, search phrases", async () => {
+  const r = await runAction({ action: "sampleNight" });
+  const run = r.body.run;
+  const sh = run.sheet;
+  assert.ok(sh.expected && sh.nullResult);
+  assert.ok(sh.milestones.length >= 3 && sh.milestones.every((m) => /^Week \d+:/.test(m)));
+  assert.ok(sh.milestones.some((m) => m.startsWith(`Week ${run.player.weeks}:`)));
+  assert.ok(sh.ethics.length >= 1);
+  assert.ok(sh.searchTerms.length >= 2);
+  const md = sheetMarkdown(run);
+  assert.match(md, /## Who is asking/);
+  if (run.player.bug) assert.ok(md.includes(run.player.bug), "the player card is copied, not rewritten");
+  assert.match(md, /not sources/);
+  assert.match(md, /## Milestones to week/);
+  assert.match(md, /## Ethics and permissions/);
+});
+
+test("an old sheet (before v3) still renders", async () => {
+  const r = await runAction({ action: "sampleNight" });
+  const run = r.body.run;
+  for (const k of ["expected", "nullResult", "milestones", "ethics", "searchTerms"]) delete run.sheet[k];
+  const md = sheetMarkdown(run);
+  assert.match(md, /## Closest existing work/);
+  assert.doesNotMatch(md, /Milestones|Searches to run next/);
+});
+
+test("the sheet prompt in use is v3 and asks for phrases, never sources", () => {
+  const { loadPrompt } = load("lib/prompts.ts");
+  const p = loadPrompt("sheet", { weeks: 8 });
+  assert.equal(p.version, "sheet.v3.md");
+  assert.match(p.user, /never titles, authors or sources/);
+  assert.match(p.user, /week 8/);
+});
+
+test("literature queries drop filler words and lead with sport terms", () => {
+  const qs = litQueries({ title: "Misses that were really goalkeeper wins", question: "In handball, how many shots logged as misses were forced by the goalkeeper's movement?" });
+  assert.equal(qs[0], "handball misses goalkeeper");
+  assert.ok(qs.includes("handball goalkeeper"));
+  for (const q of qs) assert.doesNotMatch(q, /\b(were|really|wins)\b/);
+});
+
+test("the Semantic Scholar key is redacted from errors and the chatlog", () => {
+  const { redact } = load("lib/llm.ts");
+  process.env.SEMANTIC_SCHOLAR_API_KEY = "s2-secret-key-1234567";
+  try {
+    assert.equal(redact("failed with s2-secret-key-1234567 in it"), "failed with [redacted] in it");
+  } finally {
+    delete process.env.SEMANTIC_SCHOLAR_API_KEY;
+  }
+});
+
+test("the first deal runs the plain-prompt baseline alongside the idea call and still logs both", async () => {
+  const s = await night();
+  await s.act("makeIdeas");
+  const steps = s.run.chatlog.map((c) => c.step);
+  assert.ok(steps.filter((x) => x.startsWith("3 Everyone's pick")).length >= 2);
+  assert.ok(steps.some((x) => x.startsWith("2 Deck: make idea cards")));
+  assert.ok(s.run.measure, "placed on the pitch");
+});
+
+test("suggested search phrases never carry a source", () => {
+  const { isSearchPhrase } = load("lib/v2/draft.ts");
+  assert.equal(isSearchPhrase("handball goalkeeper anticipation"), true);
+  assert.equal(isSearchPhrase("handball doing penalties"), true);
+  for (const bad of ["Chiappori and Levitt penalty kicks", "Palacios-Huerta 2003 minimax", "doi 10.1000/xyz", "Smith et al goalkeepers", "https://example.org"]) assert.equal(isSearchPhrase(bad), false, bad);
+});
+
+test("a four-week sheet has milestones in order and none past the deadline", async () => {
+  const s = await toDraft();
+  s.run.player.weeks = 4;
+  const D2 = load("lib/v2/draft.ts");
+  const idea = onPitch(s.run)[0];
+  const sh = D2.mockSheet(s.run, idea);
+  const weeks = sh.milestones.map((m) => Number(m.match(/^Week (\d+):/)[1]));
+  assert.deepEqual([...weeks].sort((a, b) => a - b), weeks, "in order");
+  assert.equal(new Set(weeks).size, weeks.length, "no repeats");
+  assert.ok(Math.max(...weeks) <= 4);
+});
+
+test("a sheet reply missing the v3 fields still parses", () => {
+  const { SheetOutSchema } = load("lib/v2/types.ts");
+  const o = SheetOutSchema.parse({ closestNote: "x", dataExists: [], dataCollect: [], method: "m", identification: "i", steps: [], risk: "r", riskTest: "t", supervisorQuestions: [] });
+  assert.deepEqual(o.searchTerms, []);
+  assert.equal(o.expected, "");
+});

@@ -182,11 +182,9 @@ const WAITS: Record<string, string[]> = {
   makeIdeas: ["Shuffling your card combinations", "Asking a plain prompt what everyone else gets", "Calibrating the centre circle", "Measuring how far each card lands"],
   goStranger: ["Reaching for a stranger wildcard", "Writing the new cards", "Measuring how far each card lands"],
   backToSensible: ["Pulling back to your sport and methods", "Writing the new cards", "Measuring how far each card lands"],
-  draftCard: ["Searching six literature databases", "The scouts are watching the tape", "Each scout takes a second look"],
-  rescout: ["The scouts are watching the tape again", "Each scout takes a second look"],
-  swapDraft: ["Making the swap", "The scouts are watching the tape", "Each scout takes a second look"],
-  mergeCards: ["Combining the two cards", "Placing the combo on the pitch", "The scouts take a look"],
-  buildSheet: ["Checking the closest real works", "Writing your reference sheet"],
+  dealDeck: ["Shuffling the four piles", "Fitting each card to your player card", "Dealing your hand"],
+  mergeCards: ["Combining the two cards", "Placing the combo on the pitch"],
+  buildSheet: ["Checking the closest real works", "Writing your reference sheet", "Planning the first weeks"],
   sampleNight: ["Playing a whole night on sample data", "Drafting three cards", "Writing the reference sheet"],
 };
 export const LONG_ACTIONS = Object.keys(WAITS);
@@ -224,6 +222,57 @@ export function Calibrating({ action }: { action: string }) {
       <div className="min-w-0">
         <div className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent-light">Calibrating</div>
         <div className="text-sm font-semibold leading-snug">{steps[k]}…</div>
+      </div>
+    </div>
+  );
+}
+
+/** Four face-down piles riffle-shuffling while the deck is dealt. */
+export function ShufflingDeck({ label = "Shuffling the deck" }: { label?: string }) {
+  const piles = ["Question", "Setting", "Method", "Wildcard"];
+  return (
+    <div className="relative isolate overflow-hidden rounded-2xl border border-hair bg-wash p-4 sm:p-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {piles.map((name, k) => (
+          <div key={name} className="relative mr-2 mb-2 h-28 sm:h-44">
+            {[2, 1, 0].map((d) => (
+              <span
+                key={d}
+                aria-hidden
+                className={`riffle absolute inset-0 rounded-2xl border-2 ${k === 3 ? "border-accent bg-accent" : "border-ink bg-ink"}`}
+                style={{ animationDelay: `${k * 120 + d * 90}ms`, "--rx": `${(d - 1) * 14 - 6}px`, "--rr": `${(d - 1) * 5 - 3}deg`, top: `${d * 4}px`, left: `${d * 4}px` } as CSSProperties}
+              >
+                {d === 0 ? (
+                  <span className="flex h-full flex-col items-center justify-center gap-2 text-white">
+                    <Ball />
+                    <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/70">{name}</span>
+                  </span>
+                ) : null}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+      <p className="mt-4 text-sm font-semibold">{label}…</p>
+      <p className="text-xs text-muted">Each pile is written for your player card. This takes up to a minute with live models.</p>
+    </div>
+  );
+}
+
+/** Face-down idea cards waiting to be turned over while a deal is written. */
+export function FaceDownCards({ n, label }: { n: number; label: string }) {
+  return (
+    <div>
+      <p className="text-sm font-semibold">{label}…</p>
+      <div className="mt-3 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
+        {Array.from({ length: n }, (_, k) => (
+          <div key={k} aria-hidden className="waiting flex h-24 sm:h-40 items-center justify-center rounded-2xl border-2 border-ink bg-ink text-white" style={{ animationDelay: `${k * 160}ms` }}>
+            <span className="flex flex-col items-center gap-2">
+              <Ball />
+              <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">Idea card {k + 1}</span>
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   );

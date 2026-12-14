@@ -5,13 +5,14 @@ import { embedTexts } from "../embed.ts";
 import { ask, redact } from "../llm.ts";
 import { cosineDistance, ideaText } from "../novelty.ts";
 import { dedupe, searchAllSources } from "../literature.ts";
+import { flagUnverified } from "../citations.ts";
 import type { LitWork } from "../types.ts";
 import { loadPrompt } from "../prompts.ts";
 import { cardsOf, mergeIdea, rawCard, settingFor } from "./deck.ts";
 import { DRAFT_SIZE, GateError, SAMPLE_PLAYER, addIdea, change, confirmPitch, confirmPlayer, createRun, dealDeck, goStranger, laneFor, loadEssayIdeas, logChat, makeIdeas, measure, playerText, updatePlayer } from "./engine.ts";
 import { LABEL_MEANING } from "./labels.ts";
 import { SCOUTS, blindIdea, mockTake, scoutContext, worksText } from "./scouts.ts";
-import { MergeOutSchema, ScoutOutSchema, SheetOutSchema, type DeckCard, type IdeaCard, type LitCheck, type Meter, type RunV2, type ScoutOut, type ScoutTake, type SheetOut, type Spread } from "./types.ts";
+import { MergeOutSchema, ScoutOutSchema, SheetOutSchema, type DeckCard, type IdeaCard, type LitCheck, type Meter, type RunV2, type ScoutOut, type ScoutTake, type Scouting, type SheetOut, type Spread } from "./types.ts";
 
 const now = () => new Date().toISOString();
 const find = (run: RunV2, id: string) => run.ideas.find((i) => i.id === id);
@@ -23,9 +24,11 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // research words that make a search worse, not better
 const GENERIC = new Set(
-  "really decides decide change changes changed pattern patterns usual statistics miss predict predicts measured measure tested test testing compared comparing using lens borrowing small new dataset hand coding coded broadcast model models data study effect effects most recent counted figures picture missing whether near end close score cost costs actually lift fill next first".split(" "),
+  "really decides decide change changes changed pattern patterns usual statistics miss predict predicts measured measure tested test testing compared comparing using lens borrowing small new dataset hand coding coded broadcast model models data study effect effects most recent counted figures picture missing whether near end close score cost costs actually lift fill next first win wins winning won lose loses losing lost happens happen really truly hidden secret behind give gives given".split(" "),
 );
-const STOP = new Set("a an and are as at be by can do does did for from has have how in into is it its of on or that the their this to was what when where which who why will with than then they them there these those not no but if so very about after before over under more less one two other".split(" "));
+const STOP = new Set("a an and are as at be by can do does did for from has have how in into is it its of on or that the their this to was were been being what when where which who why will would could should may might with than then they them there these those not no but if so very about after before over under more less one two other just also only still even much many some any all each every our your his her out off get gets got make makes made while through without within between against".split(" "));
+// sport-research terms: when a title has several words, these make the sharpest second search
+const DOMAIN = /^(goalkeepers?|keepers?|saves?|shots?|shooting|penalt(y|ies)|referees?|umpires?|officiating|whistles?|injur(y|ies)|attendance|crowds?|home|advantage|scheduling|schedules?|fatigue|travel|suspensions?|fouls?|substitut\w*|auctions?|salar(y|ies)|transfers?|talent|selection|pipeline|coach\w*|tactics?|tempo|possession|timeouts?|momentum|rules?|review|var|drs|challenges?|bias|gender|women|female|youth|ageing|birth|relative|hosting|registrations?|participation|competitive|balance|betting|fixing|stars?|all-rounders?|bowlers?|batters?|pitchers?|umpiring)$/;
 const SPORTS = /\b(handball|netball|basketball|wnba|nba|football|soccer|cricket|ipl|baseball|mlb|tennis|rugby|hockey|volleyball|athletics|para-athletics|swimming|golf|badminton|cycling|esports|f1|formula one)\b/i;
 
 const words = (text: string) =>
@@ -44,7 +47,10 @@ export function litQueries(idea: { title: string; question: string }): string[] 
   const q = [...new Set(words(idea.question))].filter((w) => w !== sport && !t.includes(w) && !/^(singapore|division|league|team|teams|match|matches|player|players|season)$/.test(w));
   const pre = sport ? [sport] : [];
   // with a sport: narrow to broad (its last two title words are often the key phrase); without: title, question, both
-  const tries = sport ? [[...pre, ...t.slice(0, 3)], [...pre, ...t.slice(-2)], [...pre, ...t.slice(0, 1)], [...pre, ...q.slice(0, 2)]] : [t.slice(0, 3), q.slice(0, 3), [...t.slice(0, 1), ...q.slice(0, 1)]];
+  const dom = t.filter((w) => DOMAIN.test(w)).slice(0, 2);
+  const tries = sport
+    ? [[...pre, ...t.slice(0, 3)], [...pre, ...dom], [...pre, ...t.slice(-2)], [...pre, ...t.slice(0, 1)], [...pre, ...q.slice(0, 2)]]
+    : [t.slice(0, 3), dom.length ? [...dom, ...q.slice(0, 1)] : [], q.slice(0, 3), [...t.slice(0, 1), ...q.slice(0, 1)]];
   const out = tries.map((x) => x.join(" ")).filter((x) => x.split(" ").length >= 2);
   return [...new Set(out)];
 }
@@ -70,10 +76,8 @@ export async function literature(run: RunV2, idea: IdeaCard): Promise<{ lit: Lit
     const tally = new Map<string, { status: "ok" | "offline" | "empty"; n: number; error?: string }>();
     const missed = new Set<string>(); // APIs that failed on at least one search
     let works: LitWork[] = [];
-    for (const q of (queries.length ? queries : [litQuery(idea)]).slice(0, 3)) {
-      if (works.length >= 3) break;
-      tried.push(q);
-      const results = await searchAllSources(q, { n: 6, sport });
+    const all = (queries.length ? queries : [litQuery(idea)]).slice(0, 3);
+    const take = (results: Awaited<ReturnType<typeof searchAllSources>>) => {
       for (const r of results) {
         if (r.status === "offline") missed.add(r.source);
         const prev = tally.get(r.source);
@@ -81,9 +85,19 @@ export async function literature(run: RunV2, idea: IdeaCard): Promise<{ lit: Lit
         tally.set(r.source, { status, n: (prev?.n ?? 0) + r.works.length, ...(status === "offline" && r.error ? { error: r.error } : {}) });
       }
       works = dedupe([...works, ...results.flatMap((r) => r.works)]);
-      if (results.every((r) => r.status === "offline")) break; // nothing is answering: stop spending
+    };
+    // the most precise query first; the broader ones (in parallel, to save time) only if it found fewer than three
+    // works, and not at all if nothing answered (stop spending the keyless daily budget)
+    tried.push(all[0]);
+    const first = await searchAllSources(all[0], { n: 6, sport });
+    take(first);
+    if (works.length < 3 && all.length > 1 && !first.every((r) => r.status === "offline")) {
+      tried.push(...all.slice(1));
+      for (const res of await Promise.all(all.slice(1).map((q) => searchAllSources(q, { n: 6, sport })))) take(res);
     }
     const sources = [...tally.entries()].map(([source, t]) => ({ source, ...t }));
+    // an API counts as missed only if it failed on every search (a 429 on one broad search is not "no answer")
+    for (const x of sources) if (x.status !== "offline") missed.delete(x.source);
     const anyAnswered = sources.some((x) => x.status !== "offline");
     // "found nothing" is a claim about the literature, so it needs most of the APIs to have answered every search;
     // otherwise an empty result is "could not check"
@@ -115,13 +129,12 @@ export async function literature(run: RunV2, idea: IdeaCard): Promise<{ lit: Lit
 /** Four scouts, each asked twice, all blind. Returns false (and deals nothing) if a live call failed. */
 export async function scout(run: RunV2, idea: IdeaCard): Promise<boolean> {
   const lane = laneFor(run);
-  const { lit, closeness } = await literature(run, idea);
   const context = scoutContext(run.player);
   const blind = blindIdea(idea);
-  const jobs = SCOUTS.flatMap((def) =>
-    [0, 1].map((t) => {
-      if (def.id === "reviewer2" && lit.status === "offline") return Promise.resolve(null);
-      return ask<ScoutOut>({
+  // the literature search runs alongside the three scouts who don't need it; only Reviewer 2 waits for it
+  const litP = literature(run, idea);
+  const call = (def: (typeof SCOUTS)[number], t: number, lit?: LitCheck, closeness?: Awaited<typeof litP>["closeness"]) =>
+      ask<ScoutOut>({
         step: `4 Draft: ${def.name} on ${idea.code}, try ${t + 1}`, // the step label is for my chatlog; the scout never sees it
         lane,
         prompt: loadPrompt("scout2", {
@@ -133,17 +146,23 @@ export async function scout(run: RunV2, idea: IdeaCard): Promise<boolean> {
           high: def.anchors.high,
           context,
           idea: blind,
-          extra: def.id === "reviewer2" ? `\nThe closest works the literature search returned:\n${worksText(lit.works)}` : "",
+          extra: lit ? `\nThe closest works the literature search returned:\n${worksText(lit.works)}` : "",
         }),
         schema: ScoutOutSchema,
         purpose: "scouts",
         effort: "low",
         maxTokens: 1500,
+        timeoutMs: 90_000,
         mock: () => mockTake(def.id, idea, run.player, t === 1, closeness) ?? { meter: "medium", line: "No reaction." },
       });
-    }),
-  );
-  const res = await Promise.all(jobs);
+  const others = Promise.all(SCOUTS.flatMap((def) => (def.id === "reviewer2" ? [] : [0, 1].map((t) => call(def, t)))));
+  const { lit, closeness } = await litP;
+  const r2def = SCOUTS.find((d) => d.id === "reviewer2")!;
+  const r2 = lit.status === "offline" ? [null, null] : await Promise.all([0, 1].map((t) => call(r2def, t, lit, closeness)));
+  const done = await others;
+  // back in SCOUTS order, two tries each
+  let k = 0;
+  const res = SCOUTS.flatMap((def) => (def.id === "reviewer2" ? r2 : [done[k++], done[k++]]));
   const failed = res.some((r) => r?.fellBack);
   for (const [k, r] of res.entries()) {
     if (!r) continue;
@@ -184,16 +203,17 @@ function needPitch(run: RunV2) {
   if (!run.pitchConfirmedAt) throw new GateError("Confirm the pitch first (Draft from these).");
 }
 
-export async function draftCard(run: RunV2, ideaId: string): Promise<RunV2> {
+/** opts.scout=false: draft at once and let the browser ask for the scouts in the background (scoutPatch). */
+export async function draftCard(run: RunV2, ideaId: string, opts: { scout?: boolean } = {}): Promise<RunV2> {
   needPitch(run);
   const idea = find(run, ideaId);
   if (!idea || idea.source === "ai-plain" || !run.measure?.points[ideaId]) throw new GateError("Only cards on the pitch can be drafted.");
   if (run.drafted.includes(ideaId)) return run;
   if (run.drafted.length >= DRAFT_SIZE) throw new GateError("Your team is full: three picks. Release one first.");
   run.drafted.push(ideaId);
-  if (!run.scouting[ideaId]) await scout(run, idea);
+  if (!run.scouting[ideaId] && opts.scout !== false) await scout(run, idea);
   await updateSpread(run);
-  change(run, `Drafted ${idea.code} (${run.measure.points[ideaId].label})`, `Scouts: ${meterNote(run, ideaId)}`);
+  change(run, `Drafted ${idea.code} (${run.measure.points[ideaId].label})`, run.scouting[ideaId] || opts.scout !== false ? `Scouts: ${meterNote(run, ideaId)}` : "Scouts: asked in the background");
   return run;
 }
 
@@ -219,11 +239,47 @@ export async function releaseCard(run: RunV2, ideaId: string): Promise<RunV2> {
   return run;
 }
 
-export async function swapDraft(run: RunV2, out: string, into: string): Promise<RunV2> {
+export async function swapDraft(run: RunV2, out: string, into: string, opts: { scout?: boolean } = {}): Promise<RunV2> {
   needPitch(run);
   if (!run.drafted.includes(out)) throw new GateError("That card is not in your team.");
   await releaseCard(run, out);
-  return draftCard(run, into);
+  return draftCard(run, into, opts);
+}
+
+export interface ScoutPatch {
+  ideaId: string;
+  scouting?: Scouting;
+  literature?: LitWork[];
+  chat: RunV2["chatlog"];
+  log: RunV2["log"];
+  notices: string[];
+}
+
+/**
+ * Background scouting: runs the scouts on a copy of the browser's run and returns only what they added. It never
+ * saves the run, so a draft made while the scouts work is never overwritten; the browser merges the patch in.
+ */
+export async function scoutPatch(run: RunV2, ideaId: string, force = false): Promise<ScoutPatch> {
+  needPitch(run);
+  const idea = find(run, ideaId);
+  if (!idea || !run.drafted.includes(ideaId)) throw new GateError("Only drafted cards are scouted.");
+  const empty = { ideaId, chat: [], log: [], notices: [] };
+  if (run.scouting[ideaId]?.takes.length && !force) return { ...empty, scouting: run.scouting[ideaId] };
+  const c0 = run.chatlog.length;
+  const l0 = run.log.length;
+  const n0 = run.notices.length;
+  const keep = run.scouting[ideaId];
+  if (keep) run.scouting[ideaId] = { ...keep, takes: [] };
+  const ok = await scout(run, idea);
+  if (ok) change(run, `Scouted ${idea.code}`, `Scouts: ${meterNote(run, ideaId)}`);
+  return {
+    ideaId,
+    ...(ok ? { scouting: run.scouting[ideaId] } : {}),
+    ...(run.literature[ideaId] ? { literature: run.literature[ideaId] } : {}),
+    chat: run.chatlog.slice(c0),
+    log: run.log.slice(l0),
+    notices: run.notices.slice(n0),
+  };
 }
 
 export function setFinalPick(run: RunV2, ideaId: string): RunV2 {
@@ -235,7 +291,7 @@ export function setFinalPick(run: RunV2, ideaId: string): RunV2 {
 }
 
 /** Combo: merge two drafted cards into one. The merged card is generated, so it is a Draft Day card; both parents stay as they are. */
-export async function mergeCards(run: RunV2, aId: string, bId: string): Promise<RunV2> {
+export async function mergeCards(run: RunV2, aId: string, bId: string, opts: { scout?: boolean } = {}): Promise<RunV2> {
   needPitch(run);
   if (aId === bId || !run.drafted.includes(aId) || !run.drafted.includes(bId)) throw new GateError("Combine two different cards from your team.");
   const A = find(run, aId)!;
@@ -254,6 +310,7 @@ export async function mergeCards(run: RunV2, aId: string, bId: string): Promise<
     }),
     schema: MergeOutSchema,
     purpose: "ideas",
+    timeoutMs: 120_000,
     mock: () => mergeIdea(A, B, level),
   });
   logChat(run, res.entry, "player card + the two ideas' titles and questions", false);
@@ -275,9 +332,9 @@ export async function mergeCards(run: RunV2, aId: string, bId: string): Promise<
   run.drafted = [...run.drafted.filter((x) => x !== aId && x !== bId), merged.id];
   if (run.finalPick === aId || run.finalPick === bId) run.finalPick = undefined;
   await measure(run);
-  await scout(run, merged);
+  if (opts.scout !== false) await scout(run, merged);
   await updateSpread(run);
-  change(run, `Combined ${A.code} and ${B.code} into ${merged.code}`, `${run.measure?.points[merged.id]?.label ?? "not placed"}; scouts: ${meterNote(run, merged.id)}`);
+  change(run, `Combined ${A.code} and ${B.code} into ${merged.code}`, `${run.measure?.points[merged.id]?.label ?? "not placed"}; ${run.scouting[merged.id] ? `scouts: ${meterNote(run, merged.id)}` : "scouts asked in the background"}`);
   return run;
 }
 
@@ -326,6 +383,17 @@ export async function updateSpread(run: RunV2): Promise<void> {
 
 // ---------------------------------------------------------------- Round 5: the reference sheet
 
+/**
+ * A suggested search phrase may never carry a source: anything the citation check flags, a year, a link, a DOI, or a
+ * capitalised name pair ("Chiappori and Levitt") is dropped.
+ */
+export function isSearchPhrase(x: string): boolean {
+  if (flagUnverified(x).some((s) => s.unverified)) return false;
+  if (/\b(19|20)\d{2}\b|https?:|\bdoi\b|10\.\d{4,}\/|et al/i.test(x)) return false;
+  if (/\b[A-Z][a-z]+(-[A-Z][a-z]+)?\s+(and|&)\s+[A-Z][a-z]+/.test(x)) return false;
+  return true;
+}
+
 export async function buildSheet(run: RunV2): Promise<RunV2> {
   needPitch(run);
   const id = run.finalPick;
@@ -333,6 +401,7 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
   const idea = find(run, id)!;
   const sc = run.scouting[id];
   if (!sc?.takes.length) throw new GateError("Let the scouts see it first.");
+  const t0 = Date.now();
   if (sc.lit.status === "offline") {
     // one more try at the literature check; if it answers now, Reviewer 2 looks again so the sheet and scout agree
     const { lit } = await literature(run, idea);
@@ -360,6 +429,8 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
     schema: SheetOutSchema,
     purpose: "ideas",
     maxTokens: 6000,
+    // the whole action must finish inside the route's 300 s, so the sheet gets what the retries above left
+    timeoutMs: Math.max(60_000, Math.min(200_000, 285_000 - (Date.now() - t0))),
     mock: () => mockSheet(run, idea),
   });
   logChat(run, res.entry, "player card + the final pick (title, question, why it's new) + its label + literature-search works + scout lines", false);
@@ -382,6 +453,12 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
     risk: o.risk.slice(0, 300),
     riskTest: o.riskTest.slice(0, 300),
     supervisorQuestions: list(o.supervisorQuestions, 3),
+    expected: o.expected.trim().slice(0, 300),
+    nullResult: o.nullResult.trim().slice(0, 300),
+    milestones: list(o.milestones, 5),
+    ethics: list(o.ethics, 3),
+    // phrases only: anything that looks like a citation is dropped, never shown as a source
+    searchTerms: list(o.searchTerms, 5).map((x) => x.slice(0, 80)).filter(isSearchPhrase),
   };
   change(run, `Built the reference sheet for ${idea.code}`, `${label}; ${scNow.lit.status === "ok" ? `${scNow.lit.works.length} works from the literature search` : scNow.lit.status === "empty" ? "the literature search found nothing close" : "literature not checked (no API answered)"}`);
   return run;
@@ -403,8 +480,25 @@ export function mockSheet(run: RunV2, idea: IdeaCard): SheetOut {
       : closeR2 === "low"
         ? `The closest work found, "${top.title}" (${top.year ?? "n.d."}), covers similar ground: read it first and say exactly what this adds.`
         : `The closest work found, "${top.title}" (${top.year ?? "n.d."}), is on a related topic, but not this question in ${short}.`;
+  const weeks = Math.max(4, run.player.weeks || 8);
+  const mid = Math.min(weeks - 1, Math.max(4, Math.round(weeks / 2)));
+  const third = Math.min(weeks - 1, Math.max(mid + 1, weeks - 2));
+  const sport = sportOf(`${idea.title} ${idea.question} ${run.player.sport}`) ?? short;
   return {
     closestNote,
+    expected: `If the idea holds, the comparison in ${short} should show a difference you can see in one season of data, not only in a model.`,
+    nullResult: "No effect would still be worth reporting: it says the pattern people assume in this sport does not show up once the comparison is fair.",
+    milestones: [
+      `Week 3: the variable list is fixed and tried on one match or one season of ${short}.`,
+      ...(mid > 3 ? [`Week ${mid}: the full dataset is collected and checked for gaps.`] : []),
+      ...(third > mid ? [`Week ${third}: the main comparison is run, with one robustness check.`] : []),
+      `Week ${weeks}: a draft write-up and two figures go to the supervisor.`,
+    ],
+    ethics: [
+      run.player.data.includes("video") ? "Check that you may use the match footage for research, and keep clips off public sites." : "Check the terms of use for every dataset before you download it.",
+      ...(/youth|school|junior|under-?\d+|cohort/i.test(`${idea.title} ${idea.question}`) ? ["Players under 18 are involved: ask the university ethics office whether approval is needed."] : []),
+    ],
+    searchTerms: [...new Set([...litQueries(idea).slice(0, 3), `${sport} ${lowerFirst(method.title)}`])].slice(0, 4),
     dataExists: setting.data ?? ["Published results for the competition"],
     dataCollect: [setting.collect ?? "The events the published records leave out, coded by hand."],
     method: `${cap(method.phrase ?? method.title)}, in ${setting.phrase ?? setting.title}. ${method.text}`,

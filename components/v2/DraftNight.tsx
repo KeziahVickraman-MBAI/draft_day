@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { maxRound } from "@/lib/v2/rounds.ts";
 import type { RunV2 } from "@/lib/v2/types.ts";
+import type { ScoutPatch } from "@/lib/v2/draft.ts";
 import { Calibrating, LONG_ACTIONS } from "./bits";
 import { Round1Player } from "./Round1Player";
 import { Round2Deck } from "./Round2Deck";
@@ -19,6 +20,66 @@ export interface Ctx2 {
   busy: string | null;
   go: (n: number) => void;
   mode: "mock" | "live" | null;
+  /** idea ids the scouts are watching right now (background scouting) */
+  scouting: string[];
+  scoutAgain: (ideaId: string) => void;
+}
+
+// actions that return at once; the scouts are then asked in the background
+const QUICK_DRAFT = ["draftCard", "mergeCards", "swapDraft"];
+const SCOUT_LANES = 2; // at most two cards scouted at once (each is eight model calls)
+const MAX_SNAPSHOT = 3_500_000; // Vercel refuses request bodies over ~4.5 MB
+
+const chatKey = (c: { at: string; step: string; lane: string }) => `${c.at}|${c.step}|${c.lane}`;
+
+/**
+ * A whole-run response was computed from the copy sent with the request. Scouting that landed in the browser while it
+ * was in flight is kept (for cards still in the team), and its chatlog and log rows are kept too.
+ */
+function keepScouting(server: RunV2, local: RunV2 | null): RunV2 {
+  if (!local || local.id !== server.id) return server;
+  const out = { ...server, scouting: { ...server.scouting }, literature: { ...server.literature } };
+  for (const [id, sc] of Object.entries(local.scouting || {})) {
+    if (!sc.takes.length || !out.ideas.some((i) => i.id === id)) continue;
+    const theirs = out.scouting[id];
+    // the newer scouting wins (a re-scout that landed while this request was in flight is kept)
+    if (!theirs?.takes.length || sc.at > theirs.at) {
+      out.scouting[id] = sc;
+      if (local.literature[id]) out.literature[id] = local.literature[id];
+    }
+  }
+  // chat entries sent slimmed (large nights) get their full text back from the browser copy
+  const full = new Map(local.chatlog.map((c) => [chatKey(c), c]));
+  out.chatlog = server.chatlog.map((c) => ((c as { slim?: boolean }).slim ? (full.get(chatKey(c)) ?? c) : c));
+  const extraNotices = local.notices.filter((n) => n.startsWith("The scouts") && !server.notices.includes(n));
+  if (extraNotices.length) out.notices = [...server.notices, ...extraNotices];
+  const seen = new Set(server.chatlog.map(chatKey));
+  const extraChat = local.chatlog.filter((c) => !seen.has(chatKey(c)));
+  if (extraChat.length) out.chatlog = [...out.chatlog, ...extraChat].sort((a, b) => a.at.localeCompare(b.at));
+  const seenLog = new Set(server.log.map((l) => `${l.at}|${l.what}`));
+  const extraLog = local.log.filter((l) => !seenLog.has(`${l.at}|${l.what}`) && l.what.startsWith("Scouted "));
+  if (extraLog.length) out.log = [...server.log, ...extraLog].sort((a, b) => a.at.localeCompare(b.at));
+  return out;
+}
+
+/** Over Vercel's body limit, send the night without the chat prompt and response text (the browser keeps it). */
+function forSending(r: RunV2): RunV2 {
+  if (JSON.stringify(r).length <= MAX_SNAPSHOT) return r;
+  return { ...r, chatlog: r.chatlog.map((c) => ({ ...c, system: "", prompt: "", response: "", slim: true })) as RunV2["chatlog"] };
+}
+const REQUEST_TIMEOUT = 310_000; // just past the route's 300 s, so a stalled request never leaves a spinner forever
+
+/** Read a reply that may not be JSON (a platform timeout page, a body-size refusal). */
+async function readReply(res: Response): Promise<{ run?: RunV2; error?: string; patch?: ScoutPatch }> {
+  const text = await res.text().catch(() => "");
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (res.status === 504 || res.status === 502)
+      return { error: "That took longer than the server allows, so it stopped. Your night is unchanged: try again (live models are sometimes slow)." };
+    if (res.status === 413) return { error: "This night has grown too large to send. Download your sheet and chatlog, then start a new night." };
+    return { error: `Bad response from the server (${res.status}). Your night is unchanged: try again.` };
+  }
 }
 
 export default function DraftNight() {
@@ -29,14 +90,99 @@ export default function DraftNight() {
   const [mode, setMode] = useState<"mock" | "live" | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  const persist = useCallback((r: RunV2) => {
-    setRun(r);
+  const runRef = useRef<RunV2 | null>(null);
+  const save = (r: RunV2) => {
+    runRef.current = r;
     try {
       localStorage.setItem(KEY, JSON.stringify(r));
     } catch {
-      // storage full: the server copy still holds the run
+      // the browser copy is what survives a reload (server memory does not, on Vercel): say so
+      setError("This browser could not save the night (storage full). Download your sheet and chatlog before reloading.");
+    }
+  };
+  const persist = useCallback((r: RunV2) => {
+    const merged = keepScouting(r, runRef.current);
+    save(merged);
+    setRun(merged);
+  }, []);
+
+  // ---- background scouting: a small queue, outside the one-action-at-a-time guard
+  const [scouting, setScouting] = useState<string[]>([]);
+  const [scoutError, setScoutError] = useState<string | null>(null);
+  const queue = useRef<{ id: string; force: boolean }[]>([]);
+  const active = useRef(new Set<string>());
+  const failed = useRef(new Set<string>());
+  const pump = useCallback(() => {
+    while (active.current.size < SCOUT_LANES && queue.current.length) {
+      const job = queue.current.shift()!;
+      if (active.current.has(job.id)) continue;
+      active.current.add(job.id);
+      setScouting([...active.current, ...queue.current.map((q) => q.id)]);
+      void (async () => {
+        try {
+          const snap = runRef.current;
+          if (!snap || !snap.drafted.includes(job.id)) return;
+          const res = await fetch("/api/v2", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "scoutCard", runId: snap.id, snapshot: forSending(snap), payload: { ideaId: job.id, force: job.force } }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+          });
+          const json = await readReply(res);
+          const patch = json.patch;
+          if (!res.ok || !patch) {
+            failed.current.add(job.id);
+            setScoutError(res.status === 409 ? json.error || "That card could not be scouted." : json.error || "The scouts could not be reached. Use “Ask the scouts again”.");
+            return;
+          }
+          if (!patch.scouting) failed.current.add(job.id);
+          const cur = runRef.current;
+          // a different night: drop it. A card released meanwhile still keeps its scouting and chatlog rows
+          // (the model calls happened, and re-drafting it then costs nothing)
+          if (!cur || cur.id !== snap.id || !cur.ideas.some((i) => i.id === job.id)) return;
+          const next: RunV2 = {
+            ...cur,
+            scouting: patch.scouting ? { ...cur.scouting, [job.id]: patch.scouting } : cur.scouting,
+            literature: patch.literature ? { ...cur.literature, [job.id]: patch.literature } : cur.literature,
+            chatlog: [...cur.chatlog, ...patch.chat],
+            log: [...cur.log, ...patch.log],
+            notices: [...cur.notices, ...patch.notices.filter((n) => !cur.notices.includes(n))],
+          };
+          save(next);
+          setRun(next);
+        } catch {
+          failed.current.add(job.id);
+          setScoutError("The scouts did not answer in time. Use “Ask the scouts again” on the card.");
+        } finally {
+          active.current.delete(job.id);
+          setScouting([...active.current, ...queue.current.map((q) => q.id)]);
+          pump();
+        }
+      })();
     }
   }, []);
+  const enqueue = useCallback(
+    (id: string, force = false) => {
+      if (active.current.has(id) || queue.current.some((q) => q.id === id)) return;
+      queue.current.push({ id, force });
+      setScouting([...active.current, ...queue.current.map((q) => q.id)]);
+      pump();
+    },
+    [pump],
+  );
+  const scoutAgain = useCallback(
+    (id: string) => {
+      failed.current.delete(id);
+      setScoutError(null);
+      enqueue(id, true);
+    },
+    [enqueue],
+  );
+  // every drafted card without scouting gets scouted, once (a failure waits for "Ask the scouts again")
+  useEffect(() => {
+    if (!run?.pitchConfirmedAt) return;
+    for (const id of run.drafted) if (!run.scouting[id]?.takes.length && !failed.current.has(id)) enqueue(id);
+  }, [run, enqueue]);
 
   const inFlight = useRef(false);
   const act = useCallback(
@@ -47,31 +193,42 @@ export default function DraftNight() {
       setBusy(action);
       setError(null);
       try {
-        const post = (snapshot?: RunV2) =>
-          fetch("/api/v2", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, runId: run?.id, snapshot, payload }) });
-        let res = await post();
-        if (res.status === 404 && run) res = await post(run); // server restarted: send the browser copy
-        const json = (await res.json().catch(() => ({ error: "Bad response from server" }))) as { run?: RunV2; error?: string };
+        const cur = runRef.current;
+        const body = { ...payload, ...(QUICK_DRAFT.includes(action) ? { scout: false } : {}) };
+        const post = (snapshot?: RunV2 | null) =>
+          fetch("/api/v2", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action, runId: action === "create" ? undefined : cur?.id, snapshot: action === "create" ? undefined : snapshot ?? undefined, payload: body }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+          });
+        // always send the browser copy, so whichever server instance answers works on the latest night
+        const res = await post(cur ? forSending(cur) : null);
+        const json = await readReply(res);
         if (!res.ok || !json.run) {
           setError(json.error || "Request failed");
           return false;
         }
         persist(json.run);
-        if (action === "create") setView(1);
+        if (action === "create") {
+          queue.current = [];
+          failed.current.clear();
+          setView(1);
+        }
         if (action === "sampleNight") {
           setView(5);
           window.scrollTo({ top: 0 });
         }
         return true;
-      } catch {
-        setError("Could not reach the Draft Day server.");
+      } catch (e) {
+        setError(e instanceof DOMException && e.name === "TimeoutError" ? "No answer from the server in five minutes. Your night is unchanged: try again." : "Could not reach the Draft Day server.");
         return false;
       } finally {
         inFlight.current = false;
         setBusy(null);
       }
     },
-    [persist, run],
+    [persist],
   );
 
   useEffect(() => {
@@ -83,6 +240,7 @@ export default function DraftNight() {
       const saved = localStorage.getItem(KEY);
       const r = saved ? (JSON.parse(saved) as RunV2) : null;
       if (r?.version === 2) {
+        runRef.current = r;
         setRun(r);
         setView(maxRound(r));
       }
@@ -101,7 +259,7 @@ export default function DraftNight() {
     setView(n);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
-  const ctx: Ctx2 | null = run ? { run, act, busy, go, mode } : null;
+  const ctx: Ctx2 | null = run ? { run, act, busy, go, mode, scouting, scoutAgain } : null;
 
   return (
     <main className="min-h-screen bg-white">
@@ -164,6 +322,14 @@ export default function DraftNight() {
           <div role="alert" className="mb-6 flex items-start justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
             <span>{error}</span>
             <button type="button" className="font-semibold" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+        {scoutError ? (
+          <div role="alert" className="mb-6 flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            <span>{scoutError}</span>
+            <button type="button" className="font-semibold" onClick={() => setScoutError(null)}>
               Dismiss
             </button>
           </div>
