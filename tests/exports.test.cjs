@@ -33,7 +33,7 @@ test("chatlog.md and iteration-log.md are written in order", async () => {
   assert.ok(md.indexOf("deal cards") < md.indexOf("baseline run 1"));
   assert.match(md, /Give me 10 sports-analytics research paper ideas\./);
   const it = X.iterationLogMd(run);
-  assert.match(it, /\| 1 \| Told it there is no goalkeeper data \| Test ideation without data \| More hand-coding ideas \|/);
+  assert.match(it, /\| 2 \| Told it there is no goalkeeper data \| Test ideation without data \| More hand-coding ideas \|/);
 });
 
 test("figures: court and strip SVGs carry every labelled idea", async () => {

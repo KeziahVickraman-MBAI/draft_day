@@ -283,7 +283,15 @@ export function courtSvg(points: ChartPoint[], opts: CourtOptions = {}): string 
 
 // ---------------------------------------------------------------- strip chart
 
-export function stripSvg(points: ChartPoint[]): string {
+export function stripSvg(points: ChartPoint[], opts: { theme?: "light" | "dark" } = {}): string {
+  const dark = opts.theme === "dark";
+  const bg = dark ? INK : "#ffffff";
+  const text = dark ? "#e5e7eb" : INK;
+  const muted = dark ? "#9aa3b2" : GREY;
+  const hair = dark ? "#3a4150" : HAIR;
+  const band = dark ? "#16213a" : "#eef3fd";
+  const blue = dark ? BLUE_LIGHT : BLUE;
+  const humanFill = dark ? "#ffffff" : INK;
   const W = 720;
   const H = 300;
   const left = 190;
@@ -303,17 +311,17 @@ export function stripSvg(points: ChartPoint[]): string {
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}" role="img" aria-labelledby="strip-title">`,
     `<title id="strip-title">Deviation from the mean by source, in standard deviations of the plain-prompt baseline</title>`,
-    `<rect width="${W}" height="${H}" fill="#ffffff"/>`,
-    `<rect x="${X(minZ < 0 ? -1 : 0)}" y="36" width="${X(1) - X(minZ < 0 ? -1 : 0)}" height="${axisY - 36}" fill="#eef3fd"/>`,
-    `<text x="${X(minZ < 0 ? -1 : 0)}" y="28" font-size="11" fill="${BLUE}">within 1σ of the mean</text>`,
-    `<line x1="${X(0)}" y1="36" x2="${X(0)}" y2="${axisY}" stroke="${BLUE}" stroke-opacity="0.35" stroke-width="1"/>`,
+    `<rect width="${W}" height="${H}" fill="${bg}"/>`,
+    `<rect x="${X(minZ < 0 ? -1 : 0)}" y="36" width="${X(1) - X(minZ < 0 ? -1 : 0)}" height="${axisY - 36}" fill="${band}"/>`,
+    `<text x="${X(minZ < 0 ? -1 : 0)}" y="28" font-size="11" fill="${blue}">within 1σ of the mean</text>`,
+    `<line x1="${X(0)}" y1="36" x2="${X(0)}" y2="${axisY}" stroke="${blue}" stroke-opacity="0.35" stroke-width="1"/>`,
   );
   for (const r of rows) {
-    out.push(`<line x1="${left}" y1="${r.y}" x2="${right}" y2="${r.y}" stroke="${HAIR}" stroke-width="1"/>`);
-    out.push(`<text x="16" y="${r.y + 4}" font-size="12" font-weight="600" fill="${INK}">${esc(r.label)}</text>`);
+    out.push(`<line x1="${left}" y1="${r.y}" x2="${right}" y2="${r.y}" stroke="${hair}" stroke-width="1"/>`);
+    out.push(`<text x="16" y="${r.y + 4}" font-size="12" font-weight="600" fill="${text}">${esc(r.label)}</text>`);
     const pts = points.filter((p) => p.source === r.src).sort((a, b) => a.z - b.z);
     if (!pts.length) {
-      out.push(`<text x="${left + 6}" y="${r.y - 6}" font-size="10" fill="${GREY}">no ideas yet</text>`);
+      out.push(`<text x="${left + 6}" y="${r.y - 6}" font-size="10" fill="${muted}">no ideas yet</text>`);
       continue;
     }
     // dots, nudged vertically when they collide
@@ -330,36 +338,36 @@ export function stripSvg(points: ChartPoint[]): string {
       const tip = `${p.code} · ${p.title} · ${sig(p.z)}${clampNote}`;
       const dot =
         r.src === "ai-plain"
-          ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="#ffffff" stroke="${BLUE}" stroke-width="1.5">`
-          : `<circle cx="${f1(x)}" cy="${f1(y)}" r="5.5" fill="${r.src === "human" ? INK : BLUE}" stroke="#ffffff" stroke-width="1.5">`;
+          ? `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="${bg}" stroke="${blue}" stroke-width="1.5">`
+          : `<circle cx="${f1(x)}" cy="${f1(y)}" r="5.5" fill="${r.src === "human" ? humanFill : blue}" stroke="${bg}" stroke-width="1.5">`;
       out.push(`${dot}<title>${esc(tip)}</title></circle>`);
       // labels alternate above/below; skip when they would overlap
       const w = p.code.length * 6.5 + 4;
       const above = i % 2 === 0;
       if (above && x - lastAbove > w) {
-        out.push(`<text x="${f1(x)}" y="${r.y - 12}" font-size="10" text-anchor="middle" fill="${INK}">${esc(p.code)}</text>`);
+        out.push(`<text x="${f1(x)}" y="${r.y - 12}" font-size="10" text-anchor="middle" fill="${text}">${esc(p.code)}</text>`);
         lastAbove = x;
       } else if (!above && x - lastBelow > w) {
-        out.push(`<text x="${f1(x)}" y="${r.y + 21}" font-size="10" text-anchor="middle" fill="${INK}">${esc(p.code)}</text>`);
+        out.push(`<text x="${f1(x)}" y="${r.y + 21}" font-size="10" text-anchor="middle" fill="${text}">${esc(p.code)}</text>`);
         lastBelow = x;
       }
     });
     const mean = pts.reduce((a, p) => a + p.z, 0) / pts.length;
     out.push(
       `<line x1="${f1(X(mean))}" y1="${r.y - 16}" x2="${f1(X(mean))}" y2="${r.y + 16}" stroke="${GOLD}" stroke-width="2.5"><title>mean ${sig(mean)} (n = ${pts.length})</title></line>`,
-      `<text x="16" y="${r.y + 19}" font-size="10" fill="${GREY}">n = ${pts.length} · mean ${sig(mean)}</text>`,
+      `<text x="16" y="${r.y + 19}" font-size="10" fill="${muted}">n = ${pts.length} · mean ${sig(mean)}</text>`,
     );
   }
   // axis
-  out.push(`<line x1="${left}" y1="${axisY}" x2="${right}" y2="${axisY}" stroke="${GREY}" stroke-width="1"/>`);
+  out.push(`<line x1="${left}" y1="${axisY}" x2="${right}" y2="${axisY}" stroke="${muted}" stroke-width="1"/>`);
   for (let k = minZ; k <= maxZ; k++) {
     out.push(
-      `<line x1="${X(k)}" y1="${axisY}" x2="${X(k)}" y2="${axisY + 4}" stroke="${GREY}"/>`,
-      `<text x="${X(k)}" y="${axisY + 16}" font-size="10" text-anchor="middle" fill="${GREY}">${k < 0 ? "−" + -k : k}σ</text>`,
+      `<line x1="${X(k)}" y1="${axisY}" x2="${X(k)}" y2="${axisY + 4}" stroke="${muted}"/>`,
+      `<text x="${X(k)}" y="${axisY + 16}" font-size="10" text-anchor="middle" fill="${muted}">${k < 0 ? "−" + -k : k}σ</text>`,
     );
   }
   out.push(
-    `<text x="${right}" y="${axisY + 32}" font-size="10" text-anchor="end" fill="${GREY}">distance from the mean (the obvious paper) →  · gold tick = group mean</text>`,
+    `<text x="${right}" y="${axisY + 32}" font-size="10" text-anchor="end" fill="${muted}">distance from the mean (the obvious paper) →  · gold tick = group mean</text>`,
     `</svg>`,
   );
   return out.join("\n");

@@ -26,6 +26,7 @@ import {
   type Judgement,
   type Proposal,
   type Run,
+  type IterationKind,
   type ScoutReview,
   type Source,
 } from "./types.ts";
@@ -49,9 +50,30 @@ function log(run: Run, entry: ChatEntry, fellBack = false) {
   if (fellBack && entry.note && !run.notices.includes(entry.note)) run.notices.push(entry.note);
 }
 
-function autoIteration(run: Run, what: string, why: string) {
-  run.iterations.push({ at: now(), what, why, effect: "", auto: true });
+/**
+ * Draft Day writes "What changed" (and "Effect" when it can measure one). "Why" stays empty for me to write,
+ * unless I already gave a reason in the app (accept/override), which is my own words.
+ */
+function autoIteration(run: Run, kind: IterationKind, what: string, opts: { why?: string; effect?: string } = {}) {
+  run.iterations.push({ at: now(), what, why: opts.why ?? "", effect: opts.effect ?? "", auto: true, kind });
 }
+
+/** Log a change of prompt version (prompts/active.json). The first sighting only records the versions. */
+export function trackPromptVersions(run: Run, active: Record<string, string>): Run {
+  const prev = run.promptVersions;
+  if (prev) {
+    const changed = Object.keys(active).filter((k) => prev[k] && prev[k] !== active[k]);
+    for (const k of changed) autoIteration(run, "prompt", `Changed the ${k} prompt: ${prev[k]} → ${active[k]}`);
+  }
+  run.promptVersions = { ...active };
+  return run;
+}
+
+const groupMean = (run: Run, source: Source): number | undefined => {
+  const zs = run.ideas.filter((i) => i.source === source && !i.parked && !needsQuestion(i)).map((i) => run.novelty?.points[i.id]?.z).filter((z): z is number => z !== undefined);
+  return zs.length ? zs.reduce((a, b) => a + b, 0) / zs.length : undefined;
+};
+const sgn = (z?: number) => (z === undefined ? "–" : `${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(1)}σ`);
 
 // ---------------- create ----------------
 
@@ -116,9 +138,18 @@ export function confirmBrief(run: Run): Run {
   const b = run.brief;
   const missing = (["sport", "data", "methods", "question", "limits"] as const).filter((k) => !b[k].trim());
   if (missing.length) throw new GateError(`Answer all five questions first (missing: ${missing.join(", ")}).`);
+  const fields = ["sport", "data", "methods", "question", "limits"] as const;
+  const prev = run.briefConfirmed;
+  if (prev) {
+    const changed = fields.filter((k) => prev[k] !== b[k]);
+    if (changed.length) autoIteration(run, "brief", `Edited the brief: ${changed.map((k) => BRIEF_LABEL[k]).join(", ")}`);
+  }
+  run.briefConfirmed = { sport: b.sport, data: b.data, methods: b.methods, question: b.question, limits: b.limits };
   run.brief.confirmedAt = now();
   return run;
 }
+
+const BRIEF_LABEL = { sport: "sport and role", data: "data", methods: "methods", question: "question", limits: "limits" } as const;
 
 export function reopenBrief(run: Run): Run {
   run.brief.confirmedAt = undefined;
@@ -161,7 +192,7 @@ export async function dealCards(run: Run): Promise<Run> {
     return { id: `${family}-${dealNo}-${uid().slice(0, 4)}`, family, title: c.title, prompt: c.prompt } as Card;
   });
   run.cards.push(...hand);
-  if (dealNo > 0) autoIteration(run, `Dealt the cards again (deal ${dealNo + 1})`, "None of the four cards fitted the brief");
+  if (dealNo > 0) autoIteration(run, "card", `Dealt the cards again (deal ${dealNo + 1})`);
   run.dealCount = dealNo + 1;
   run.chosenCardId = undefined;
   return run;
@@ -174,13 +205,15 @@ export function customCard(run: Run, input: { family?: string; title: string; pr
   const card: Card = { id: `custom-${uid()}`, family, title: input.title.trim().slice(0, 80), prompt: input.prompt.trim().slice(0, 600), custom: true };
   run.cards.push(card);
   run.chosenCardId = card.id;
-  autoIteration(run, `Wrote my own card: "${card.title}"`, "The dealt cards did not push where I wanted");
+  autoIteration(run, "card", `Wrote my own ${FAMILIES[family].label} card: "${card.title}"`);
   return run;
 }
 
 export function pickCard(run: Run, cardId: string): Run {
   if (!run.brief.confirmedAt) throw new GateError("Confirm the brief first.");
-  if (!run.cards.some((c) => c.id === cardId)) throw new GateError("Unknown card.");
+  const card = run.cards.find((c) => c.id === cardId);
+  if (!card) throw new GateError("Unknown card.");
+  if (run.chosenCardId !== cardId) autoIteration(run, "card", `Picked the ${FAMILIES[card.family].label} card: "${card.title}"`);
   run.chosenCardId = cardId;
   return run;
 }
@@ -330,6 +363,20 @@ export async function generateProspects(run: Run): Promise<Run> {
   return run;
 }
 
+/** My "Recompute σ" click: re-score and log it, with the change in each group's average as the effect. */
+export async function rescore(run: Run): Promise<Run> {
+  const before = run.novelty ? { method: run.novelty.method, p: groupMean(run, "ai-draftday"), h: groupMean(run, "human") } : null;
+  await computeNovelty(run);
+  if (before && run.novelty) {
+    const p = groupMean(run, "ai-draftday");
+    const h = groupMean(run, "human");
+    const parts = [`Draft Day average ${sgn(before.p)} → ${sgn(p)}`, `mine ${sgn(before.h)} → ${sgn(h)}`];
+    if (before.method !== run.novelty.method) parts.unshift(`distance ${before.method} → ${run.novelty.method}`);
+    autoIteration(run, "rescore", `Re-ran the novelty scores (${run.novelty.method === "embeddings" ? run.novelty.model : "TF-IDF"})`, { effect: parts.join("; ") });
+  }
+  return run;
+}
+
 export async function computeNovelty(run: Run): Promise<Run> {
   if (!hasBaseline(run)) throw new GateError("Run the baseline first: the mean needs plain-prompt ideas.");
   // only ideas with a title and their own one-sentence question get a score
@@ -364,6 +411,11 @@ export function toggleKeep(run: Run, ideaId: string): Run {
 
 export function confirmKeep(run: Run): Run {
   if (!run.keptIds.length) throw new GateError("Keep at least one prospect.");
+  const codes = run.keptIds.map((id) => run.ideas.find((i) => i.id === id)?.code ?? "?");
+  const what = `Sent ${codes.join(", ")} to the scouts`;
+  // reopening and re-sending the same picks is not a change
+  const lastKeep = [...run.iterations].reverse().find((it) => it.kind === "keep");
+  if (lastKeep?.what !== what) autoIteration(run, "keep", what);
   run.keptConfirmedAt = now();
   return run;
 }
@@ -513,13 +565,7 @@ export async function judge(run: Run, ideaId: string): Promise<Run> {
   delete run.decisions[ideaId];
   if (round > 1) {
     const prev = run.judgements.filter((x) => x.ideaId === ideaId && x.round === round - 1)[0];
-    run.iterations.push({
-      at: now(),
-      what: `Reworked ${idea.code} and sent it back to the scouts (round ${round})`,
-      why: "Act on the scouts' requested changes",
-      effect: prev ? `Total ${prev.total} → ${j.total}` : "",
-      auto: true,
-    });
+    autoIteration(run, "rework", `Reworked ${idea.code} and sent it back to the scouts (round ${round})`, { effect: prev ? `Total ${prev.total} → ${j.total}` : "" });
   }
   return run;
 }
@@ -528,10 +574,12 @@ export function decide(run: Run, ideaId: string, kind: "accept" | "override", re
   if (!latestJudgement(run, ideaId)) throw new GateError("The scouts have not judged this idea yet.");
   if (!reason?.trim()) throw new GateError("Give a reason for your decision.");
   run.decisions[ideaId] = { ideaId, kind: kind === "override" ? "override" : "accept", reason: reason.trim().slice(0, 1000), at: now() };
-  if (kind === "override") {
-    const idea = ideaById(run, ideaId);
-    autoIteration(run, `Overrode the scouts on ${idea.code}`, reason.trim());
-  }
+  const idea = ideaById(run, ideaId);
+  const total = latestJudgement(run, ideaId)!.total;
+  // the reason I typed for the decision is my own "why"
+  autoIteration(run, "decision", kind === "override" ? `Overrode the scouts on ${idea.code} (total ${total})` : `Accepted the scouts' verdict on ${idea.code} (total ${total})`, {
+    why: reason.trim(),
+  });
   return run;
 }
 
@@ -589,7 +637,7 @@ export function verifySource(run: Run, openalexId: string, checked: boolean): Ru
 
 export function addIteration(run: Run, input: { what: string; why: string; effect: string }): Run {
   if (!input.what?.trim()) throw new GateError("Say what you changed.");
-  run.iterations.push({ at: now(), what: input.what.trim(), why: (input.why || "").trim(), effect: (input.effect || "").trim() });
+  run.iterations.push({ at: now(), what: input.what.trim(), why: (input.why || "").trim(), effect: (input.effect || "").trim(), kind: "manual" });
   return run;
 }
 

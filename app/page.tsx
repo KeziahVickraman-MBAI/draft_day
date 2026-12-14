@@ -1,5 +1,5 @@
-import DraftDay from "@/components/DraftDay";
+import DraftNight from "@/components/v2/DraftNight";
 
 export default function Page() {
-  return <DraftDay />;
+  return <DraftNight />;
 }

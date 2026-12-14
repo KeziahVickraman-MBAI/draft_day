@@ -140,12 +140,16 @@ export interface ChatEntry {
   note?: string;
 }
 
+/** What kind of change an iteration row records. Auto rows are written by Draft Day; "manual" rows I typed. */
+export type IterationKind = "prompt" | "card" | "brief" | "rescore" | "keep" | "decision" | "rework" | "manual";
+
 export interface IterationEntry {
   at: string;
-  what: string;
-  why: string;
+  what: string; // filled in by Draft Day for auto rows
+  why: string; // always my own words; auto rows start empty
   effect: string;
   auto?: boolean;
+  kind?: IterationKind;
 }
 
 export interface Run {
@@ -170,6 +174,8 @@ export interface Run {
   chatlog: ChatEntry[];
   iterations: IterationEntry[];
   notices: string[];
+  promptVersions?: Record<string, string>; // active prompt files when last seen, to log version changes
+  briefConfirmed?: Omit<Brief, "confirmedAt">; // the brief as last confirmed, to log edits
 }
 
 // ---------- model output schemas (zod) ----------

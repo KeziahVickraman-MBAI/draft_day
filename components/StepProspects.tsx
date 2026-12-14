@@ -1,5 +1,6 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { onTabRequest, takeTab } from "@/lib/nav.ts";
 import { FAMILIES } from "@/config/cards.ts";
 import { chartPoints, courtSvg, rankedIdeas, sig, stripSvg } from "@/lib/charts.ts";
 import { LOW_CONFIDENCE_WORDS } from "@/lib/novelty.ts";
@@ -12,8 +13,17 @@ import { Button, Gate, Label, Note, Section, inputCls } from "./ui";
 
 export function StepProspects({ ctx }: { ctx: Ctx }) {
   const { run, act, busy, go } = ctx;
-  const [tab, setTab] = useState<Tab>("ai-draftday");
+  // the Essay evidence panel can ask for the Mine tab ("Write the questions")
+  const [tab, setTab] = useState<Tab>(() => takeTab() ?? "ai-draftday");
   const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(
+    () =>
+      onTabRequest((t) => {
+        setTab(t);
+        setOpenId(null);
+      }),
+    [],
+  );
   const [mine, setMine] = useState({ title: "", question: "", trigger: "" });
   const [paste, setPaste] = useState("");
   const card = run.cards.find((c) => c.id === run.chosenCardId);

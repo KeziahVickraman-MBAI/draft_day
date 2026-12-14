@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Brief } from "./types.ts";
 
-export type PromptName = "baseline" | "cards" | "prospects" | "proposal" | "scout" | "plan";
+export type PromptName = "baseline" | "cards" | "prospects" | "proposal" | "scout" | "plan" | "deck" | "idea";
 
 export interface LoadedPrompt {
   version: string; // file name, e.g. prospects.v1.md
@@ -14,6 +14,11 @@ export interface LoadedPrompt {
 
 function promptsDir(): string {
   return process.env.PROMPTS_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), "prompts");
+}
+
+/** The prompt file each step uses right now (prompts/active.json). */
+export function activeVersions(): Record<string, string> {
+  return JSON.parse(fs.readFileSync(path.join(promptsDir(), "active.json"), "utf8")) as Record<string, string>;
 }
 
 export function loadPrompt(name: PromptName, vars: Record<string, string | number> = {}): LoadedPrompt {

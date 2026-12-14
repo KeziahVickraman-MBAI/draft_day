@@ -1,5 +1,6 @@
 // Dispatch table for POST /api/run. Kept separate from the route so tests can call it.
 import * as E from "./engine.ts";
+import { activeVersions } from "./prompts.ts";
 import { resolveRun, saveRun } from "./store.ts";
 import type { Run } from "./types.ts";
 
@@ -10,6 +11,15 @@ async function refresh(run: Run): Promise<Run> {
   return run.novelty || E.hasBaseline(run) ? E.computeNovelty(run) : run;
 }
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** A change to prompts/active.json shows up in the iteration log on the next click. */
+function trackPrompts(run: Run): Run {
+  try {
+    return E.trackPromptVersions(run, activeVersions());
+  } catch {
+    return run; // prompts folder unreadable: nothing to compare
+  }
+}
 
 const ACTIONS: Record<string, (run: Run, p: P) => Run | Promise<Run>> = {
   updateBrief: (r, p) => E.updateBrief(r, (p.brief || {}) as Partial<Run["brief"]>),
@@ -24,7 +34,7 @@ const ACTIONS: Record<string, (run: Run, p: P) => Run | Promise<Run>> = {
   pasteBaseline: (r, p) => refresh(E.pasteBaseline(r, { text: str(p.text), label: str(p.label) || undefined, inBaseline: p.inBaseline !== false })),
   runBaseline: (r) => E.runBaseline(r),
   generateProspects: (r) => E.generateProspects(r),
-  computeNovelty: (r) => E.computeNovelty(r),
+  computeNovelty: (r) => E.rescore(r), // my "Recompute σ" click: logged as an iteration
   toggleKeep: (r, p) => E.toggleKeep(r, str(p.ideaId)),
   confirmKeep: (r) => E.confirmKeep(r),
   reopenProspects: (r) => E.reopenProspects(r),
@@ -47,7 +57,7 @@ export interface ActionResult {
 export async function runAction(body: { action?: string; runId?: string; snapshot?: Run; payload?: P }): Promise<ActionResult> {
   const action = body.action || "";
   if (action === "create") {
-    const run = saveRun(E.createRun());
+    const run = saveRun(trackPrompts(E.createRun()));
     return { status: 200, body: { run, maxStep: E.maxStep(run) } };
   }
   const fn = ACTIONS[action];
@@ -55,7 +65,7 @@ export async function runAction(body: { action?: string; runId?: string; snapsho
   const run = resolveRun(body.runId, body.snapshot);
   if (!run) return { status: 404, body: { error: "Run not found. Start a new run." } };
   try {
-    const next = await fn(run, body.payload || {});
+    const next = trackPrompts(await fn(run, body.payload || {}));
     saveRun(next);
     return { status: 200, body: { run: next, maxStep: E.maxStep(next) } };
   } catch (err) {
