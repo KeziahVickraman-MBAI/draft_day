@@ -1,4 +1,5 @@
 // Dispatch table for POST /api/v2. Kept apart from the route so tests can call it.
+import * as D from "./draft.ts";
 import * as E from "./engine.ts";
 import type { CardType, PlayerCard, RunV2 } from "./types.ts";
 
@@ -23,6 +24,13 @@ const ACTIONS: Record<string, (run: RunV2, p: P) => RunV2 | Promise<RunV2>> = {
   setMyQuestion: async (r, p) => E.measure(E.setMyQuestion(r, str(p.ideaId), str(p.question), typeof p.whyNew === "string" ? p.whyNew : undefined)),
   confirmPitch: (r) => E.confirmPitch(r),
   reopenPitch: (r) => E.reopenPitch(r),
+  draftCard: (r, p) => D.draftCard(r, str(p.ideaId)),
+  releaseCard: (r, p) => D.releaseCard(r, str(p.ideaId)),
+  rescout: (r, p) => D.rescout(r, str(p.ideaId)),
+  swapDraft: (r, p) => D.swapDraft(r, str(p.out), str(p.into)),
+  mergeCards: (r, p) => D.mergeCards(r, str(p.a), str(p.b)),
+  setFinalPick: (r, p) => D.setFinalPick(r, str(p.ideaId)),
+  buildSheet: (r) => D.buildSheet(r),
   editLog: (r, p) => {
     const it = r.log[Number(p.index)];
     if (!it) throw new E.GateError("Unknown log row.");
@@ -40,8 +48,17 @@ export const clearRuns = () => runs.clear();
 
 function resolve(id?: string, snapshot?: RunV2): RunV2 | undefined {
   if (id && runs.has(id)) return structuredClone(runs.get(id)!);
-  if (snapshot?.version === 2 && snapshot.id && Array.isArray(snapshot.ideas)) return structuredClone(snapshot);
+  if (snapshot?.version === 2 && snapshot.id && Array.isArray(snapshot.ideas)) return normalize(structuredClone(snapshot));
   return undefined;
+}
+
+/** Runs saved in a browser before Rounds 4–5 existed lack the new fields. */
+function normalize(run: RunV2): RunV2 {
+  run.drafted = Array.isArray(run.drafted) ? run.drafted : [];
+  run.scouting = run.scouting && typeof run.scouting === "object" ? run.scouting : {};
+  for (const [k, v] of Object.entries(run.scouting)) if (!v || !Array.isArray((v as { takes?: unknown }).takes)) delete run.scouting[k];
+  run.literature = run.literature && typeof run.literature === "object" ? run.literature : {};
+  return run;
 }
 
 export interface ActionResult {
@@ -56,6 +73,14 @@ export async function runAction(body: { action?: string; runId?: string; snapsho
     return { status: 200, body: { run, maxRound: E.maxRound(run) } };
   };
   if (body.action === "create") return save(E.createRun());
+  if (body.action === "sampleNight") {
+    try {
+      return save(await D.sampleNight());
+    } catch (err) {
+      console.error("[draft-day v2] sample night failed:", err instanceof Error ? err.message : err);
+      return { status: 500, body: { error: "Could not build the example night." } };
+    }
+  }
   const fn = ACTIONS[body.action || ""];
   if (!fn) return { status: 400, body: { error: `Unknown action: ${body.action}` } };
   const run = resolve(body.runId, body.snapshot);

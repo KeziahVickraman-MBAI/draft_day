@@ -1,10 +1,14 @@
 "use client";
 // Draft Day v2: draft night in five rounds. Shell, round bar and the action plumbing.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { maxRound } from "@/lib/v2/rounds.ts";
 import type { RunV2 } from "@/lib/v2/types.ts";
+import { Calibrating, LONG_ACTIONS } from "./bits";
 import { Round1Player } from "./Round1Player";
 import { Round2Deck } from "./Round2Deck";
 import { Round3Pitch } from "./Round3Pitch";
+import { Round4Draft } from "./Round4Draft";
+import { Round5Sheet } from "./Round5Sheet";
 
 const KEY = "draftday.run.v2";
 export const ROUNDS = ["Player card", "The deck", "The pitch", "The draft", "Reference sheet"] as const;
@@ -15,13 +19,6 @@ export interface Ctx2 {
   busy: string | null;
   go: (n: number) => void;
   mode: "mock" | "live" | null;
-}
-
-function maxRound(run: RunV2): number {
-  if (!run.player.confirmedAt) return 1;
-  if (!run.ideas.some((i) => i.source === "ai-draftday")) return 2;
-  if (!run.pitchConfirmedAt) return 3;
-  return 4;
 }
 
 export default function DraftNight() {
@@ -41,8 +38,12 @@ export default function DraftNight() {
     }
   }, []);
 
+  const inFlight = useRef(false);
   const act = useCallback(
     async (action: string, payload: Record<string, unknown> = {}) => {
+      // one request at a time: the server saves whole runs, so overlapping actions would undo each other
+      if (inFlight.current) return false;
+      inFlight.current = true;
       setBusy(action);
       setError(null);
       try {
@@ -57,11 +58,16 @@ export default function DraftNight() {
         }
         persist(json.run);
         if (action === "create") setView(1);
+        if (action === "sampleNight") {
+          setView(5);
+          window.scrollTo({ top: 0 });
+        }
         return true;
       } catch {
         setError("Could not reach the Draft Day server.");
         return false;
       } finally {
+        inFlight.current = false;
         setBusy(null);
       }
     },
@@ -78,7 +84,7 @@ export default function DraftNight() {
       const r = saved ? (JSON.parse(saved) as RunV2) : null;
       if (r?.version === 2) {
         setRun(r);
-        setView(Math.min(3, maxRound(r)));
+        setView(maxRound(r));
       }
     } catch {
       localStorage.removeItem(KEY);
@@ -99,7 +105,7 @@ export default function DraftNight() {
 
   return (
     <main className="min-h-screen bg-white">
-      <header className="bg-ink text-white">
+      <header className="no-print bg-ink text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
           <div className="flex items-baseline gap-3">
             <h1 className="font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -131,7 +137,7 @@ export default function DraftNight() {
             {ROUNDS.map((name, k) => {
               const n = k + 1;
               const active = n === view;
-              const open = n <= Math.min(max, 3);
+              const open = n <= max || n === view;
               return (
                 <li key={name}>
                   <button
@@ -172,6 +178,23 @@ export default function DraftNight() {
             </button>
           </div>
         ) : null}
+        {run?.sample ? (
+          <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink/15 bg-wash p-3 text-sm">
+            <span>
+              <strong>A finished example night</strong>, played on sample data. Click back through the rounds to see how it got here.
+            </span>
+            <button
+              type="button"
+              className="font-semibold text-accent underline"
+              onClick={() => {
+                localStorage.removeItem(KEY);
+                void act("create");
+              }}
+            >
+              Start my own night
+            </button>
+          </div>
+        ) : null}
         {!ctx ? (
           <p className="text-muted">Setting up the night…</p>
         ) : view === 1 ? (
@@ -180,15 +203,14 @@ export default function DraftNight() {
           <Round2Deck ctx={ctx} />
         ) : view === 3 ? (
           <Round3Pitch ctx={ctx} />
+        ) : view === 4 ? (
+          <Round4Draft ctx={ctx} />
         ) : (
-          <div className="rounded-2xl border border-dashed border-ink/30 p-8 text-center">
-            <div className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Round 4 of 5</div>
-            <h2 className="mt-2 text-3xl font-extrabold">The draft</h2>
-            <p className="mx-auto mt-2 max-w-md text-muted">Rounds 4 and 5 are built after review of Round 3.</p>
-          </div>
+          <Round5Sheet ctx={ctx} />
         )}
       </div>
-      <footer className="border-t border-hair py-6 text-center text-xs text-muted">
+      {busy && LONG_ACTIONS.includes(busy) ? <Calibrating action={busy} /> : null}
+      <footer className="no-print border-t border-hair py-6 text-center text-xs text-muted">
         Draft Day v2 · AI deals and challenges, you pick · <a className="underline" href="/v1">v1 (11 Dec)</a>
       </footer>
     </main>

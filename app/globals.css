@@ -32,4 +32,55 @@ textarea, input, select { font: inherit; }
 .deal { animation: deal 420ms cubic-bezier(.2,.8,.2,1) both; }
 .flip { animation: flip 380ms cubic-bezier(.2,.8,.2,1) both; }
 .pop { animation: pop 300ms cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: center; }
-@media (prefers-reduced-motion: reduce) { .deal, .flip, .pop { animation: none; } }
+
+/* v2, sports motion. The deal is a throw: a ball arcs in from the dealer (bottom left), the card is caught
+   where it lands. --dx is how far the throw travels, --d the delay. */
+@keyframes throw-ball {
+  0%   { opacity: 0; transform: translate(calc(var(--dx, 220px) * -1), 150px) rotate(0deg); }
+  8%   { opacity: 1; }
+  30%  { transform: translate(calc(var(--dx, 220px) * -0.66), -40px) rotate(160deg); animation-timing-function: ease-in; }
+  50%  { transform: translate(calc(var(--dx, 220px) * -0.4), -62px) rotate(260deg); }
+  78%  { transform: translate(calc(var(--dx, 220px) * -0.08), -6px) rotate(380deg); }
+  88%  { transform: translate(0, -18px) rotate(420deg); }
+  100% { opacity: 0; transform: translate(0, 0) rotate(440deg) scale(0.6); }
+}
+@keyframes catch { 0% { opacity: 0; transform: translateY(14px) rotate(-4deg) scale(0.9); } 60% { opacity: 1; transform: translateY(-4px) rotate(1deg) scale(1.02); } 100% { opacity: 1; transform: none; } }
+.throw-ball { position: absolute; left: 50%; top: 45%; margin: -18px 0 0 -18px; pointer-events: none; z-index: 5; animation: throw-ball 620ms cubic-bezier(.3,.6,.4,1) var(--d, 0ms) both; }
+.caught { animation: catch 380ms cubic-bezier(.2,.8,.2,1) calc(var(--d, 0ms) + 560ms) both; }
+
+/* the wait: a ball bouncing along the touchline and a gauge needle calibrating */
+@keyframes bounce-x { from { transform: translateX(0); } to { transform: translateX(var(--run, 180px)); } }
+@keyframes bounce-y { 0%, 100% { transform: translateY(0); animation-timing-function: cubic-bezier(.2,.7,.4,1); } 50% { transform: translateY(-26px); animation-timing-function: cubic-bezier(.6,0,.8,.3); } }
+@keyframes needle { 0% { transform: rotate(-70deg); } 35% { transform: rotate(48deg); } 55% { transform: rotate(10deg); } 75% { transform: rotate(34deg); } 100% { transform: rotate(-70deg); } }
+@keyframes scan { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.bounce-x { animation: bounce-x 1.6s linear infinite alternate; }
+.bounce-y { animation: bounce-y 0.4s infinite; transform-box: fill-box; }
+.needle { animation: needle 2.4s ease-in-out infinite; transform-box: view-box; transform-origin: 60px 52px; }
+.scan { animation: scan 1.4s ease-in-out infinite; }
+
+/* the pitch: cards are kicked out from the centre circle to where they land */
+@keyframes kick { from { opacity: 0; transform: translate(var(--kx, 0px), var(--ky, 0px)) scale(0.5); } 70% { opacity: 1; } to { opacity: 1; transform: none; } }
+.kick { animation: kick 650ms cubic-bezier(.15,.75,.25,1) both; transform-box: fill-box; transform-origin: center; }
+
+/* the draft: a pick slides into its slot; scout meters fill */
+@keyframes slot-in { from { opacity: 0; transform: translateY(-24px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.slot-in { animation: slot-in 420ms cubic-bezier(.2,.8,.2,1) both; }
+.fill { animation: fill 700ms cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
+
+@media (prefers-reduced-motion: reduce) {
+  .deal, .flip, .pop, .caught, .kick, .slot-in, .fill { animation: none; }
+  .throw-ball { display: none; }
+  .bounce-x, .bounce-y, .needle, .scan { animation: none; }
+}
+
+/* Round 5: printing the reference sheet prints only the sheet */
+@media print {
+  @page { margin: 16mm; }
+  .print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body * { visibility: hidden; }
+  .print-sheet, .print-sheet * { visibility: visible; }
+  .print-sheet { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none !important; border: 0 !important; padding: 0 !important; }
+  .no-print { display: none !important; }
+  .print-sheet a { color: inherit; text-decoration: none; }
+}

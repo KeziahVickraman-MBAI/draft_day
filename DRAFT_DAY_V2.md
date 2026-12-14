@@ -26,7 +26,8 @@ v1 failed at that. Honest assessment (14 Dec):
 4. **The ending is a reference sheet.** One page I can print or send: the idea, why it's
    new, data, method, first steps, risks and real sources.
 5. **The human picks.** AI deals and challenges; I choose. No model scores its own ideas.
-6. **Never invent a source.** Only works returned by OpenAlex in this session; everything
+6. **Never invent a source.** Only works returned in this session by the literature APIs (OpenAlex,
+   Semantic Scholar, Crossref, arXiv, Europe PMC, SportRxiv), each labelled with its API; everything
    else is labelled "unverified".
 
 ## The new flow: draft night in five rounds
@@ -75,7 +76,8 @@ blind to who wrote the idea:
 - **The Methodologist:** can you actually show cause and effect?
 - **The Data Scout:** can you get the data in your time?
 - **The Coach:** would a coach or federation change a decision?
-- **Reviewer 2:** has this been done? (Shows the three closest real works from OpenAlex.)
+- **Reviewer 2:** has this been done? (Shows the three closest real works found across OpenAlex,
+  Semantic Scholar, Crossref, arXiv, Europe PMC and SportRxiv.)
 
 Scores show as simple meters (low, medium, high), not numbers out of 30. Flags appear where
 needed: **"Echoes your idea"** if an AI card is very close to one of my own ideas, and
@@ -87,7 +89,7 @@ Combos: drag two drafted cards together to merge them into one stronger idea.
 For my final pick, generate a one-page reference sheet:
 - title and research question
 - why it's not the obvious paper (with the label from Round 3)
-- closest existing work (real OpenAlex results, with links)
+- closest existing work (real results from the literature APIs, with links and the API named)
 - data: what exists, what I'd have to collect
 - method and identification in plain words
 - first three steps for the next two weeks
@@ -128,7 +130,7 @@ Export it as PDF and Markdown. This is the product.
    real person, not a script; note who and when).
 2. Every idea card has a full research question, a "why it's new" line and a label.
 3. From a blank start, I reach a reference sheet in under five minutes.
-4. The reference sheet contains no source that OpenAlex didn't return.
+4. The reference sheet contains no source that the literature APIs didn't return in this session.
 5. My seven essay ideas (H1–H7) can be loaded and drafted alongside AI cards.
 6. Mock mode runs the whole night with no API keys.
 

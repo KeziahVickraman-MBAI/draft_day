@@ -72,7 +72,9 @@ export interface Proposal {
 }
 
 export interface LitWork {
-  openalexId: string; // https://openalex.org/W...
+  openalexId: string; // unique id: https://openalex.org/W... (v2 also uses it for other APIs' stable URLs)
+  source?: "OpenAlex" | "Semantic Scholar" | "Crossref" | "arXiv" | "Europe PMC" | "SportRxiv"; // which API returned it (v2)
+  url?: string; // link to the work at that API
   title: string;
   authors: string[];
   year?: number;

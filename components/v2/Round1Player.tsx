@@ -161,6 +161,15 @@ export function Round1Player({ ctx }: { ctx: Ctx2 }) {
         </div>
         <div className="order-1 md:order-2">
           <PlayerPreview p={locked ? run.player : p} />
+          {!locked && !run.deals ? (
+            <p className="mt-4 text-sm text-muted">
+              First time here?{" "}
+              <button type="button" className="font-semibold text-accent underline disabled:opacity-50" disabled={busy === "sampleNight"} onClick={() => act("sampleNight")}>
+                See a finished night
+              </button>{" "}
+              and the reference sheet it ends with.
+            </p>
+          ) : null}
         </div>
       </div>
     </section>

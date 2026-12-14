@@ -15,7 +15,8 @@ researcher's own lived experience.
 1. **Keep human and AI ideas apart.** Every idea carries `source: "human" | "ai-plain" | "ai-draftday"`
    and is never relabelled. Human ideas are typed in by me, never generated.
 2. **Never invent a citation.** The app must not show a paper title, author or DOI unless it came back
-   from the literature API (OpenAlex) in this session. A model may *suggest search terms*, never sources.
+   from one of the literature APIs (OpenAlex, Semantic Scholar, Crossref, arXiv, Europe PMC, SportRxiv)
+   in this session, labelled with the API it came from. A model may *suggest search terms*, never sources.
    Anything unverified is labelled "unverified".
 3. **Judging is blind.** Reviewers never see `source`.
 4. **Human gates.** Nothing moves past Brief, Prospects or Scouts without my click.
@@ -30,8 +31,10 @@ researcher's own lived experience.
   so "the mean" is not one model's habit.
 - Embeddings for the novelty index: a small Python service (FastAPI + `fastembed`, run with `uv`) on
   port 8787. If it is down, fall back to a word-based (TF-IDF cosine) distance and say so in the UI.
-- Literature check: OpenAlex public API (`https://api.openalex.org/works?search=…`), no key needed;
-  send a `mailto` parameter.
+- Literature check (v2): OpenAlex, Semantic Scholar, Crossref, arXiv, Europe PMC and SportRxiv (via OSF),
+  searched in parallel. Optional free keys stay on the server: `OPENALEX_API_KEY` (keyless use shares a
+  small daily budget per IP), `SEMANTIC_SCHOLAR_API_KEY` (keyless use is often rate-limited). v1 uses
+  OpenAlex only; `mailto` only if `OPENALEX_MAILTO` is set.
 - State: server memory + a copy in the browser (localStorage) so a page reload never loses a run.
 - Tests: `node --test tests/*.cjs`; backend `uv run --project backend pytest`.
 

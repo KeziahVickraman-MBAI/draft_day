@@ -1,9 +1,12 @@
 "use client";
+import { useEffect } from "react";
 import type { CardType } from "@/lib/v2/types.ts";
-import { Button, CARD_HINT, CARD_NAME, CardFace, IdeaView, RoundTitle } from "./bits";
+import { Button, CARD_HINT, CARD_NAME, CardFace, IdeaView, RoundTitle, ThrowBall } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
 const SLOTS: CardType[] = ["question", "setting", "method", "wildcard"];
+// cards already thrown in this tab: coming back to the deck, or locking a card, does not replay the throw
+const thrown = new Set<string>();
 
 function SlotButton({ children, onClick, busy, pressed, light, label }: { children: React.ReactNode; onClick: () => void; busy?: boolean; pressed?: boolean; light?: boolean; label: string }) {
   return (
@@ -29,11 +32,18 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
   const made = run.ideas.filter((i) => i.source === "ai-draftday");
   const latest = made.filter((i) => i.dealt === run.batches);
   const dealing = busy === "makeIdeas";
+  const coreLocked = (["question", "setting", "method"] as CardType[]).every((t) => run.locked.includes(t)) && !run.locked.includes("wildcard");
+  const fresh = hand ? SLOTS.map((t) => hand[t]).filter((id): id is string => Boolean(id) && !thrown.has(id!)) : [];
+  useEffect(() => {
+    // mark as thrown once the throw has had time to play
+    const t = setTimeout(() => fresh.forEach((id) => thrown.add(id)), 1400);
+    return () => clearTimeout(t);
+  });
 
   if (!hand) {
     return (
       <section>
-        <RoundTitle round={2} title="Deal the deck" lede="Four kinds of card: a question, a setting, a method and a wildcard. Combine them into ideas." />
+        <RoundTitle round={2} title="Deal the deck" lede="Four piles: a question, a setting, a method and a wildcard. You get one card from each; combine them into ideas." />
         <Button busy={busy === "dealDeck"} onClick={() => act("dealDeck")}>
           Deal the deck
         </Button>
@@ -46,7 +56,7 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
       <RoundTitle
         round={2}
         title="Your hand"
-        lede="Lock the cards you like: they stay in every idea. Swap the rest. Play the wildcard to borrow from a distant field. Then deal six idea cards."
+        lede="One card from each pile. Lock the ones you like: they stay in every idea. Draw again for the rest. Play the wildcard to borrow from a distant field. Then deal six idea cards."
       >
         <Button kind="ghost" busy={busy === "dealDeck"} onClick={() => act("dealDeck")}>
           New deck
@@ -74,15 +84,29 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
             );
           }
           const light = t === "wildcard";
+          const pile = run.deck.filter((d) => d.type === t);
+          const pos = pile.findIndex((d) => d.id === c.id) + 1;
+          const isNew = !thrown.has(c.id);
+          // the dealer sits bottom left: later slots are longer throws; a single redraw is thrown at once
+          const order = fresh.indexOf(c.id);
+          const fly = isNew ? { dx: 150 + k * 60, delay: fresh.length > 1 ? order * 260 : 0 } : null;
           return (
-            <CardFace key={`${t}-${c.id}`} card={c} locked={locked} delay={k * 80}>
+            <div key={`${t}-${c.id}`} className="relative">
+              {/* the rest of the pile, peeking out behind the card */}
+              <span aria-hidden className={`absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-2xl border-2 ${light ? "border-accent/40 bg-accent/20" : "border-ink/25 bg-wash"}`} />
+              <span aria-hidden className={`absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-2xl border-2 ${light ? "border-accent/60 bg-accent/30" : "border-ink/40 bg-white"}`} />
+              {fly ? <ThrowBall dx={fly.dx} delay={fly.delay} /> : null}
+            <CardFace card={c} locked={locked} throwFrom={fly}>
+              <p className={`-mt-1 mb-2 text-[11px] font-semibold ${light ? "text-white/70" : "text-muted"}`}>
+                Card {pos} of {pile.length} in this pile
+              </p>
               <div className="flex gap-2">
                 <SlotButton label={`${locked ? "Unlock" : "Lock"} the ${CARD_NAME[t]} card`} pressed={locked} light={light} busy={busy === "toggleLock"} onClick={() => act("toggleLock", { type: t })}>
                   {locked ? "Locked" : "Lock"}
                 </SlotButton>
                 {!locked ? (
-                  <SlotButton label={`Swap the ${CARD_NAME[t]} card`} light={light} busy={busy === "swapCard"} onClick={() => act("swapCard", { type: t })}>
-                    Swap
+                  <SlotButton label={`Draw another ${CARD_NAME[t]} card`} light={light} busy={busy === "swapCard"} onClick={() => act("swapCard", { type: t })}>
+                    Draw again
                   </SlotButton>
                 ) : null}
                 {t === "wildcard" && !locked ? (
@@ -92,6 +116,7 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
                 ) : null}
               </div>
             </CardFace>
+            </div>
           );
         })}
       </div>
@@ -102,16 +127,22 @@ export function Round2Deck({ ctx }: { ctx: Ctx2 }) {
           <>
             <Button onClick={() => go(3)}>See them on the pitch</Button>
             <Button kind="secondary" busy={dealing} onClick={() => act("makeIdeas")}>
-              Deal 6 more
+              {run.locked.length === 4 ? "Deal 1 more" : "Deal 6 more"}
             </Button>
             <span className="text-sm text-muted">{made.length} idea cards so far</span>
           </>
         ) : (
           <>
             <Button busy={dealing} onClick={() => act("makeIdeas")}>
-              Deal 6 idea cards
+              {run.locked.length === 4 ? "Deal 1 idea card" : "Deal 6 idea cards"}
             </Button>
-            <span className="text-sm text-muted">{dealing ? "Shuffling, and asking a plain prompt what everyone else gets…" : "The first card is your hand as it is; the rest vary the unlocked cards."}</span>
+            <span className="text-sm text-muted">
+              {run.locked.length === 4
+                ? "All four cards are locked, so there is only one idea to deal. Unlock one for six."
+                : coreLocked
+                  ? "Three cards locked: the first idea is your hand, the rest try it through different wildcards."
+                  : "The first idea is your hand as it is; the rest vary the unlocked cards."}
+            </span>
           </>
         )}
       </div>

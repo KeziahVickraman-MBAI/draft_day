@@ -37,6 +37,12 @@ export interface DeckCard {
   moment?: string;
   outcome?: string;
   short?: string;
+  obvious?: string; // setting: the obvious paper people write about it
+  data?: string[]; // setting: what data usually exists (sample sheet only; never a citation)
+  collect?: string; // setting: what I would have to collect myself
+  how?: string; // method: identification in plain words
+  risk?: string; // method: the usual way it breaks
+  riskTest?: string; // method: how to test that early
 }
 
 export interface Hand {
@@ -59,7 +65,66 @@ export interface IdeaCard {
   level: number; // strangeness level it was dealt at (0 = normal, 1–3 = Go stranger, −1 = Back to sensible)
   dealt?: number; // which batch it came in
   scriptKey?: string; // mock mode: which hand-written idea it is
+  mergedFrom?: string[]; // Round 4 combo: the codes of the two cards it was merged from (they stay unchanged)
   createdAt: string;
+}
+
+// ---------- Round 4: the draft ----------
+
+export type Meter = "low" | "medium" | "high";
+export const METERS: Meter[] = ["low", "medium", "high"];
+export type ScoutId = "methodologist" | "dataScout" | "coach" | "reviewer2";
+export const SCOUT_IDS: ScoutId[] = ["methodologist", "dataScout", "coach", "reviewer2"];
+
+/** One scout's reaction to one pick, asked twice. "Unstable" means the two meters differ. */
+export interface ScoutTake {
+  scout: ScoutId;
+  meter: Meter | null; // null: could not judge (Reviewer 2 with no literature check)
+  line: string;
+  meter2: Meter | null;
+  line2: string;
+  unstable: boolean;
+}
+
+export interface LitCheck {
+  status: "ok" | "offline" | "empty"; // offline ≠ empty: "could not check" is never shown as "nothing close"
+  query: string;
+  url: string;
+  works: LitWork[]; // the closest three, each returned by a literature API in this session (w.source names it)
+  sources?: { source: string; status: "ok" | "offline" | "empty"; n: number; error?: string }[]; // what each API said
+  error?: string;
+}
+
+export interface Scouting {
+  ideaId: string;
+  takes: ScoutTake[];
+  lit: LitCheck;
+  lane: string;
+  at: string;
+}
+
+export interface Spread {
+  level: "narrow" | "some" | "wide";
+  meanDist: number;
+  method: "embeddings" | "tfidf";
+  suggestion?: { out: string; in: string }; // idea ids: swap this drafted card for that pitch card
+}
+
+// ---------- Round 5: the reference sheet ----------
+
+export interface Sheet {
+  ideaId: string;
+  lane: string;
+  at: string;
+  closestNote: string; // how it differs from the closest works (model or composer text; no citations)
+  dataExists: string[];
+  dataCollect: string[];
+  method: string;
+  identification: string;
+  steps: string[]; // first three steps for the next two weeks
+  risk: string;
+  riskTest: string;
+  supervisorQuestions: string[];
 }
 
 export type Label = "Crowded" | "Familiar" | "Fresh" | "Rare" | "Uncharted";
@@ -113,10 +178,15 @@ export interface RunV2 {
   batches: number;
   ideas: IdeaCard[];
   measure?: Measure;
+  echoes?: Record<string, string>; // AI idea id → the code of my idea it sits very close to
   pitchConfirmedAt?: string;
-  drafted: string[]; // Round 4
-  scouting: Record<string, unknown>; // Round 4 (not built yet)
-  literature: Record<string, LitWork[]>; // Round 4/5
+  drafted: string[]; // Round 4: idea ids in my team (max 3)
+  scouting: Record<string, Scouting>; // Round 4: by idea id
+  literature: Record<string, LitWork[]>; // every OpenAlex work returned in this session, by idea id
+  spread?: Spread;
+  finalPick?: string;
+  sheet?: Sheet;
+  sample?: boolean; // the finished example night: always scripted, whatever keys exist
   chatlog: ChatEntryV2[];
   log: LogEntry[];
   notices: string[];
@@ -137,3 +207,22 @@ export const IdeasOutSchema = z.object({
   ideas: z.array(z.object({ combo: z.number(), title: z.string(), question: z.string(), whyNew: z.string() })),
 });
 export type IdeasOut = z.infer<typeof IdeasOutSchema>;
+
+export const ScoutOutSchema = z.object({ meter: z.enum(["low", "medium", "high"]), line: z.string() });
+export type ScoutOut = z.infer<typeof ScoutOutSchema>;
+
+export const MergeOutSchema = z.object({ title: z.string(), question: z.string(), whyNew: z.string() });
+export type MergeOut = z.infer<typeof MergeOutSchema>;
+
+export const SheetOutSchema = z.object({
+  closestNote: z.string(),
+  dataExists: z.array(z.string()),
+  dataCollect: z.array(z.string()),
+  method: z.string(),
+  identification: z.string(),
+  steps: z.array(z.string()),
+  risk: z.string(),
+  riskTest: z.string(),
+  supervisorQuestions: z.array(z.string()),
+});
+export type SheetOut = z.infer<typeof SheetOutSchema>;

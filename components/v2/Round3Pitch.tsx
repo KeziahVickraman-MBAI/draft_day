@@ -132,7 +132,7 @@ export function Round3Pitch({ ctx }: { ctx: Ctx2 }) {
       </div>
       <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {shown.map((i, k) => (
-          <IdeaView key={i.id} idea={i} place={m.points[i.id]} selected={i.id === sel} delay={Math.min(k, 8) * 50} />
+          <IdeaView key={i.id} idea={i} place={m.points[i.id]} selected={i.id === sel} echo={run.echoes?.[i.id]} delay={Math.min(k, 8) * 50} />
         ))}
       </div>
 
@@ -177,7 +177,7 @@ export function Round3Pitch({ ctx }: { ctx: Ctx2 }) {
           disabled={onPitch.length < 3}
           busy={busy === "confirmPitch"}
           onClick={async () => {
-            if (await act("confirmPitch")) go(4);
+            if (run.pitchConfirmedAt || (await act("confirmPitch"))) go(4);
           }}
         >
           Draft from these

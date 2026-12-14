@@ -1,0 +1,56 @@
+// Round 5: the reference sheet as Markdown. Pure, so the browser can build the download.
+// Sources come only from the literature check stored with the scouting (six APIs, each work labelled); model text that looks like a
+// citation is marked [unverified].
+import { flagUnverified } from "../citations.ts";
+import { formatWork } from "../openalex.ts";
+import { LABEL_MEANING } from "./labels.ts";
+import { SCOUTS } from "./scouts.ts";
+import type { LitWork } from "../types.ts";
+import type { RunV2 } from "./types.ts";
+
+export const checked = (t: string) => flagUnverified(t).map((s) => (s.unverified ? `[unverified: ${s.text}]` : s.text)).join("");
+export const workUrl = (w: LitWork) => w.url || (w.doi ? (w.doi.startsWith("http") ? w.doi : `https://doi.org/${w.doi}`) : w.openalexId);
+export const searchedNames = (lit: { sources?: { source: string; status: string }[] }) => {
+  const answered = (lit.sources ?? []).filter((x) => x.status !== "offline").map((x) => x.source);
+  return answered.length ? answered.join(", ") : "the literature APIs";
+};
+
+export function sheetMarkdown(run: RunV2): string {
+  const sh = run.sheet;
+  if (!sh) return "";
+  const idea = run.ideas.find((i) => i.id === sh.ideaId);
+  if (!idea) return "";
+  const sc = run.scouting[sh.ideaId];
+  const lit = sc?.lit;
+  const label = run.measure?.points[idea.id]?.label;
+  const date = new Date(sh.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const lines: string[] = [];
+  const list = (xs: string[]) => xs.map((x) => `- ${checked(x)}`);
+  lines.push(`# ${idea.source === "human" ? idea.title : checked(idea.title)}`, "", `**Research question.** ${idea.source === "human" ? idea.question : checked(idea.question)}`, "");
+  lines.push(`*Draft Day reference sheet, ${date}. Idea ${idea.code}${idea.source === "human" ? " (my own idea)" : idea.mergedFrom ? ` (combo of ${idea.mergedFrom.join(" + ")})` : " (dealt by Draft Day)"}.${run.sample ? " Sample data." : ""}*`, "");
+  lines.push("## Why it's not the obvious paper", "");
+  if (idea.whyNew) lines.push(checked(idea.whyNew), "");
+  if (label) lines.push(`On the pitch: **${label}** (${LABEL_MEANING[label].toLowerCase()}).`, "");
+  lines.push("## Closest existing work", "", checked(sh.closestNote), "");
+  if (lit?.status === "offline") lines.push("Not checked: most of the literature APIs did not answer. This does not mean nothing close exists.", "");
+  else if (!lit?.works.length) lines.push(`The literature search (${(lit?.sources ?? []).filter((x) => x.status !== "offline").map((x) => x.source).join(", ") || "all APIs"}) returned nothing for "${lit?.query ?? ""}".`, "");
+  else {
+    for (const w of lit.works) lines.push(`- ${formatWork(w)} <${workUrl(w)}> (via ${w.source ?? "OpenAlex"})`);
+    lines.push("", `Searched for "${lit.query}" across ${searchedNames(lit)}. Only works these APIs returned in this session are listed.`, "");
+  }
+  lines.push("## Data", "", "What exists (check each before relying on it):", ...list(sh.dataExists), "", "What I'd have to collect:", ...list(sh.dataCollect), "");
+  lines.push("## Method and identification", "", checked(sh.method), "", checked(sh.identification), "");
+  lines.push("## First three steps (next two weeks)", "", ...sh.steps.map((s, k) => `${k + 1}. ${checked(s)}`), "");
+  lines.push("## Biggest risk and how to test it early", "", `**Risk.** ${checked(sh.risk)}`, "", `**Early test.** ${checked(sh.riskTest)}`, "");
+  lines.push("## Questions for my supervisor", "", ...list(sh.supervisorQuestions), "");
+  if (sc?.takes.length) {
+    lines.push("## What the scouts said (blind: title and question only)", "");
+    for (const t of sc.takes) {
+      const def = SCOUTS.find((s) => s.id === t.scout)!;
+      lines.push(`- **${def.name}** (${def.meterName}: ${t.meter ?? "not checked"}${t.unstable ? `, unstable: second try ${t.meter2}` : ""}). ${checked(t.line)}`);
+    }
+    lines.push("");
+  }
+  lines.push("---", "", `Built from: ${idea.source === "human" ? "my own idea" : idea.builtFromTitles.length ? idea.builtFromTitles.join(", ") : idea.mergedFrom ? `a combo of ${idea.mergedFrom.join(" + ")}` : "Draft Day"}. Written by ${sh.lane === "mock" ? "sample data (no model)" : sh.lane}.`);
+  return lines.join("\n");
+}

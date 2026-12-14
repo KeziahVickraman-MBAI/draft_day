@@ -81,7 +81,7 @@ export async function ask<T>(opts: AskOptions<T>): Promise<AskResult<T>> {
 /** Never let a key leak into the chatlog or the browser. */
 export function redact(s: string): string {
   let out = s;
-  for (const k of [process.env.ANTHROPIC_API_KEY, process.env.HF_TOKEN]) {
+  for (const k of [process.env.ANTHROPIC_API_KEY, process.env.HF_TOKEN, process.env.OPENALEX_API_KEY]) {
     if (k && k.length > 6) out = out.split(k).join("[redacted]");
   }
   return out.replace(/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]").replace(/hf_[A-Za-z0-9]{10,}/g, "[redacted]");

@@ -8,8 +8,15 @@ import { BaselineOutSchema } from "../types.ts";
 import { ESSAY_IDEAS, MOCK_BASELINE_RUNS, comboIds, comboText, comboTitles, combos, firstHand, mockCombos, mockDeck, mockIdeas, toDeck, type Combo } from "./deck.ts";
 import { cutsFor, labelFor } from "./labels.ts";
 import { DeckOutSchema, IdeasOutSchema, type IdeasOut, type CardType, type ChatEntryV2, type IdeaCard, type PlayerCard, type RunV2, type Source } from "./types.ts";
+import { cosineDistance } from "../novelty.ts";
+export { maxRound } from "./rounds.ts";
 
 export class GateError extends Error {}
+
+/** The finished example night is always scripted, whatever keys the server has. */
+export const MOCK_LANE: Lane = { id: "mock", kind: "mock", model: "scripted sample data" };
+export const laneFor = (run: RunV2): Lane => (run.sample ? MOCK_LANE : primaryLane());
+const lanesFor = (run: RunV2): Lane[] => (run.sample ? [MOCK_LANE] : configuredLanes());
 
 const now = () => new Date().toISOString();
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -20,17 +27,17 @@ export const DRAFT_SIZE = 3;
 
 const PREFIX: Record<Source, string> = { human: "H", "ai-plain": "A", "ai-draftday": "D" };
 
-function nextCode(run: RunV2, source: Source): string {
+export function nextCode(run: RunV2, source: Source): string {
   const nums = run.ideas.filter((i) => i.source === source).map((i) => parseInt(i.code.slice(1), 10) || 0);
   return `${PREFIX[source]}${(nums.length ? Math.max(...nums) : 0) + 1}`;
 }
 
-function logChat(run: RunV2, entry: Omit<ChatEntryV2, "context">, context: string, fellBack: boolean) {
+export function logChat(run: RunV2, entry: Omit<ChatEntryV2, "context">, context: string, fellBack: boolean) {
   run.chatlog.push({ ...entry, context });
   if (fellBack && entry.note && !run.notices.includes(entry.note)) run.notices.push(entry.note);
 }
 
-function change(run: RunV2, what: string, effect = "") {
+export function change(run: RunV2, what: string, effect = "") {
   run.log.push({ at: now(), what, why: "", effect });
 }
 
@@ -116,7 +123,7 @@ export async function dealDeck(run: RunV2): Promise<RunV2> {
   const deal = run.deals + 1;
   const res = await ask({
     step: "2 Deck: deal",
-    lane: primaryLane(),
+    lane: laneFor(run),
     prompt: loadPrompt("deck", { player: playerText(run.player) }),
     schema: DeckOutSchema,
     purpose: "ideas",
@@ -170,7 +177,7 @@ export function hasBaseline(run: RunV2): boolean {
 }
 
 async function runBaseline(run: RunV2) {
-  const lanes = configuredLanes();
+  const lanes = lanesFor(run);
   const jobs: Promise<void>[] = [];
   for (const lane of lanes)
     for (let r = 0; r < BASELINE_RUNS; r++)
@@ -191,7 +198,7 @@ async function runBaseline(run: RunV2) {
   for (const j of jobs) await j;
 }
 
-function addIdea(run: RunV2, i: Pick<IdeaCard, "source" | "lane" | "title" | "question" | "whyNew"> & Partial<IdeaCard>): IdeaCard {
+export function addIdea(run: RunV2, i: Pick<IdeaCard, "source" | "lane" | "title" | "question" | "whyNew"> & Partial<IdeaCard>): IdeaCard {
   const idea: IdeaCard = { id: uid(), code: nextCode(run, i.source), builtFrom: [], builtFromTitles: [], level: 0, createdAt: now(), ...i };
   run.ideas.push(idea);
   return idea;
@@ -210,14 +217,22 @@ const LEVEL_TEXT: Record<string, string> = {
 export async function makeIdeas(run: RunV2): Promise<RunV2> {
   const hand = needHand(run);
   if (!hasBaseline(run)) await runBaseline(run);
-  const lane: Lane = primaryLane();
+  const lane: Lane = laneFor(run);
   const dealtKeys = run.ideas.map((i) => i.scriptKey).filter((k): k is string => Boolean(k));
+  // never deal the same combination twice in one night
+  const dealtSigs = run.ideas.filter((i) => i.source === "ai-draftday" && i.builtFrom.length).map((i) => i.builtFrom.join("|"));
   const list =
     lane.kind === "mock"
-      ? mockCombos(run.deck, hand, run.locked, run.level, IDEAS_PER_DEAL, dealtKeys)
-      : combos(run.deck, hand, run.locked, run.level, IDEAS_PER_DEAL, run.batches);
+      ? mockCombos(run.deck, hand, run.locked, run.level, IDEAS_PER_DEAL, dealtKeys, dealtSigs, run.batches)
+      : combos(run.deck, hand, run.locked, run.level, IDEAS_PER_DEAL * 4, run.batches)
+          .filter((c) => !dealtSigs.includes(comboIds(c).join("|")))
+          .slice(0, IDEAS_PER_DEAL);
   if (!list.length)
-    throw new GateError("The sample deck has no more ideas for these cards. Unlock or swap a card, or add a model key for live ideas.");
+    throw new GateError(
+      run.locked.length === 4
+        ? "All four cards are locked and that idea is already dealt. Unlock a card to deal more."
+        : "Every combination of these cards is already on the pitch. Unlock or swap a card, or deal a new deck.",
+    );
   const res = await ask({
     step: `2 Deck: make idea cards (${run.level < 0 ? "sensible" : run.level ? `stranger ${run.level}` : "normal"})`,
     lane,
@@ -328,9 +343,13 @@ export const placeable = (i: IdeaCard) => !needsQuestion(i);
 export async function measure(run: RunV2): Promise<RunV2> {
   if (!hasBaseline(run)) return run;
   const ideas = run.ideas.filter(placeable);
-  const emb = await embedTexts(ideas.map(ideaText));
+  // my title-only ideas are embedded too (for "Echoes your idea") but are not placed on the pitch
+  const titleOnly = run.ideas.filter((i) => i.source === "human" && !placeable(i));
+  const emb = await embedTexts([...ideas, ...titleOnly].map(ideaText));
+  const vecs = emb.vectors.slice(0, ideas.length);
   const isPlain = ideas.map((i) => i.source === "ai-plain");
-  const s = stats(emb.vectors, isPlain);
+  const s = stats(vecs, isPlain);
+  run.echoes = echoes([...ideas, ...titleOnly], emb.vectors, emb.method);
   const cuts = cutsFor(s.z.filter((_, k) => isPlain[k]), { method: emb.method, ceiling: (1 - s.mu0) / s.sigma0 });
   run.measure = {
     method: emb.method,
@@ -358,10 +377,29 @@ export function reopenPitch(run: RunV2): RunV2 {
   return run;
 }
 
-/** Furthest round the gates allow. */
-export function maxRound(run: RunV2): number {
-  if (!run.player.confirmedAt) return 1;
-  if (!run.ideas.some((i) => i.source === "ai-draftday")) return 2;
-  if (!run.pitchConfirmedAt) return 3;
-  return 4; // Rounds 4–5 are not built yet
+/**
+ * "Echoes your idea": a Draft Day card that sits closer to one of my ideas than any plain-prompt idea does,
+ * and above a floor for the method. A distance, not a model's opinion.
+ */
+export const ECHO_FLOOR = { embeddings: 0.8, tfidf: 0.3 } as const;
+export function echoes(ideas: IdeaCard[], vectors: number[][], method: "embeddings" | "tfidf"): Record<string, string> {
+  const sim = (a: number, b: number) => 1 - cosineDistance(vectors[a], vectors[b]);
+  const idx = (pred: (i: IdeaCard) => boolean) => ideas.map((i, k) => (pred(i) ? k : -1)).filter((k) => k >= 0);
+  const mine = idx((i) => i.source === "human");
+  const plain = idx((i) => i.source === "ai-plain");
+  const ai = idx((i) => i.source === "ai-draftday");
+  if (!mine.length) return {};
+  let ref: number = ECHO_FLOOR[method];
+  for (const p of plain) for (const h of mine) ref = Math.max(ref, sim(p, h));
+  const out: Record<string, string> = {};
+  for (const a of ai) {
+    let best = -1;
+    let code = "";
+    for (const h of mine) {
+      const v = sim(a, h);
+      if (v > best) [best, code] = [v, ideas[h].code];
+    }
+    if (best > ref) out[ideas[a].id] = code;
+  }
+  return out;
 }

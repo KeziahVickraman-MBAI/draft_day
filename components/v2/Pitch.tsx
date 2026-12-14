@@ -1,7 +1,7 @@
 "use client";
 // The pitch: centre circle = "Everyone's pick", rings outward = Familiar, Fresh, Rare, wings = Uncharted.
 // A card's ring comes from its label; its direction only separates cards and has no meaning.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { LABELS, type IdeaCard, type Measure } from "@/lib/v2/types.ts";
 
 const EDGES = [0.2, 0.4, 0.6, 0.8, 1.0]; // outer edge of each label's ring, as a share of the half-pitch
@@ -129,8 +129,9 @@ export function Pitch({ ideas, measure, selectedId, onSelect }: { ideas: IdeaCar
                 aria-label={`${p.idea.code}: ${p.idea.title}, ${label}`}
                 onClick={() => onSelect(p.idea.id)}
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect(p.idea.id))}
-                className="pop cursor-pointer focus:outline-none"
-                style={{ animationDelay: `${Math.min(k, 20) * 40}ms` }}
+                className="kick cursor-pointer focus:outline-none"
+                // kicked out from the centre circle to where it lands
+                style={{ animationDelay: `${Math.min(k, 20) * 45}ms`, "--kx": `${W / 2 - p.x}px`, "--ky": `${H / 2 - p.y}px` } as CSSProperties}
               >
                 <circle cx={p.x} cy={p.y} r="22" fill="transparent" />
                 {sel ? <circle cx={p.x} cy={p.y} r="20" fill="none" stroke="#ffffff" strokeWidth="3" /> : null}

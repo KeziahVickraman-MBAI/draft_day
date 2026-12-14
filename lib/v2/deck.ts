@@ -15,24 +15,68 @@ const QUESTIONS: Raw[] = [
   { title: "What it costs", text: "The price nobody puts on the table.", reach: 2, phrase: "What does {moment} really cost a team in {setting}" },
 ];
 
+// Settings and methods also carry the plain-words notes the sample reference sheet uses (Round 5).
+// They describe kinds of data, never a named paper.
 const SETTINGS: Raw[] = [
-  { title: "Singapore handball", text: "Division One, small federation, few stats.", reach: 0, phrase: "Singapore's Division One handball", moment: "the goalkeeper's move on a 7-metre throw", outcome: "save rates", short: "Singapore handball" },
-  { title: "Champions League handball", text: "Europe's top club handball.", reach: 0, phrase: "the EHF Champions League", moment: "the timeout call in the last five minutes", outcome: "comebacks", short: "Champions League handball" },
-  { title: "Men's netball", text: "The men's game is the minority one.", reach: 1, phrase: "men's netball in Singapore and Australia", moment: "selection for the national squad", outcome: "the share of boys still playing after school", short: "men's netball" },
-  { title: "The WNBA", text: "A league in a growth spurt.", reach: 1, phrase: "the WNBA", moment: "a star's arrival at a club", outcome: "attendance at away games", short: "the WNBA" },
-  { title: "School sport", text: "Singapore's National School Games.", reach: 2, phrase: "Singapore school sport", moment: "the coach's choice of who starts", outcome: "the share of pupils still playing at 18", short: "school sport" },
-  { title: "Amateur leagues", text: "Teams sharing school halls at night.", reach: 2, phrase: "amateur leagues that share school halls", moment: "the fixture schedule", outcome: "mid-season drop-out", short: "amateur leagues" },
-  { title: "Para-athletics", text: "Classification decides who you race.", reach: 3, phrase: "para-athletics classification", moment: "the classification panel's decision", outcome: "medal chances", short: "para-athletics" },
+  { title: "Singapore handball", text: "Division One, small federation, few stats.", reach: 0, phrase: "Singapore's Division One handball", moment: "the goalkeeper's move on a 7-metre throw", outcome: "save rates", short: "Singapore handball",
+    obvious: "a shot-success model built from player-tracking data, which Singapore does not have",
+    data: ["Match video, if clubs or the federation film their games (ask in week one)", "Published fixtures and final scores"],
+    collect: "Throw-by-throw coding from video: who moved first, which side, save or goal." },
+  { title: "Champions League handball", text: "Europe's top club handball.", reach: 0, phrase: "the EHF Champions League", moment: "the timeout call in the last five minutes", outcome: "comebacks", short: "Champions League handball",
+    obvious: "a win-probability model for top European club handball",
+    data: ["Broadcast video of Champions League matches", "Official match reports with goals, 7-metre throws, suspensions and timeouts by minute"],
+    collect: "The moments match reports leave out, coded from video." },
+  { title: "Men's netball", text: "The men's game is the minority one.", reach: 1, phrase: "men's netball in Singapore and Australia", moment: "selection for the national squad", outcome: "the share of boys still playing after school", short: "men's netball",
+    obvious: "a study of the women's elite game, where nearly all netball research sits",
+    data: ["Results and squads from men's and mixed competitions, where published", "Registration numbers, if the national body will share them"],
+    collect: "Player numbers by age and school, from clubs or a short survey." },
+  { title: "The WNBA", text: "A league in a growth spurt.", reach: 1, phrase: "the WNBA", moment: "a star's arrival at a club", outcome: "attendance at away games", short: "the WNBA",
+    obvious: "a ticket-demand model for the NBA",
+    data: ["Public play-by-play and box scores", "Reported attendance for each game"],
+    collect: "The dates of star arrivals and absences, game by game." },
+  { title: "School sport", text: "Singapore's National School Games.", reach: 2, phrase: "Singapore school sport", moment: "the coach's choice of who starts", outcome: "the share of pupils still playing at 18", short: "school sport",
+    obvious: "a talent-identification study of elite academies",
+    data: ["Published National School Games results", "Participation figures, if schools or the ministry will share them"],
+    collect: "Who started and who played, from team sheets or coach records." },
+  { title: "Amateur leagues", text: "Teams sharing school halls at night.", reach: 2, phrase: "amateur leagues that share school halls", moment: "the fixture schedule", outcome: "mid-season drop-out", short: "amateur leagues",
+    obvious: "fixture optimisation for a professional league",
+    data: ["League fixture lists and results", "Hall booking calendars, if the operators share them"],
+    collect: "Forfeits and team drop-outs by week, from the league organisers." },
+  { title: "Para-athletics", text: "Classification decides who you race.", reach: 3, phrase: "para-athletics classification", moment: "the classification panel's decision", outcome: "medal chances", short: "para-athletics",
+    obvious: "a performance-prediction model for able-bodied athletes",
+    data: ["Published results with each athlete's class", "Reclassification records, where they are published"],
+    collect: "A timeline of each athlete's classification decisions." },
 ];
 
 const METHODS: Raw[] = [
-  { title: "Hand-coded video", text: "Turn broadcast video into a small new dataset.", reach: 1, phrase: "measured by hand-coding broadcast video into a small new dataset" },
-  { title: "Before and after", text: "Difference-in-differences against a league that didn't change.", reach: 0, phrase: "tested by comparing before and after against a league that did not change" },
-  { title: "Synthetic twin", text: "Synthetic control built from similar leagues.", reach: 1, phrase: "tested against a synthetic twin built from similar leagues" },
-  { title: "Event study", text: "What happens around one key date.", reach: 1, phrase: "measured with an event study around the key date" },
-  { title: "Pool small samples", text: "Bayesian hierarchical model for thin data.", reach: 2, phrase: "estimated by pooling small samples in a Bayesian hierarchical model" },
-  { title: "Game theory test", text: "Do players mix their choices as theory predicts?", reach: 2, phrase: "tested against what game theory predicts players should do" },
-  { title: "Ask the coaches", text: "Interviews, coded into data.", reach: 2, phrase: "built from coded interviews with coaches" },
+  { title: "Hand-coded video", text: "Turn broadcast video into a small new dataset.", reach: 1, phrase: "measured by hand-coding broadcast video into a small new dataset",
+    how: "You build the dataset yourself: watch each event and record a few variables with a fixed codebook. On its own this shows patterns, not cause and effect; add a comparison (before and after, or two groups) to say more.",
+    risk: "Too few events coded in time, or coding that someone else would do differently.",
+    riskTest: "Code one full match in week one and time it, then have a second person code 20 of the same events and check you agree." },
+  { title: "Before and after", text: "Difference-in-differences against a league that didn't change.", reach: 0, phrase: "tested by comparing before and after against a league that did not change",
+    how: "Compare how much the league that changed the rule moved with how much a similar league that kept the old rule moved over the same seasons. The difference between the two changes is the effect.",
+    risk: "The two leagues were already drifting apart before the rule change.",
+    riskTest: "In week one, plot both leagues for the three seasons before the change. If the lines are not roughly parallel, find another comparison league." },
+  { title: "Synthetic twin", text: "Synthetic control built from similar leagues.", reach: 1, phrase: "tested against a synthetic twin built from similar leagues",
+    how: "Build a twin of the league as a weighted blend of leagues that never changed, matched on the seasons before. The gap between the league and its twin afterwards is the effect.",
+    risk: "No blend of the other leagues tracks this one before the change.",
+    riskTest: "Fit the twin on the seasons before the change only, and check the fit before looking at anything after it." },
+  { title: "Event study", text: "What happens around one key date.", reach: 1, phrase: "measured with an event study around the key date",
+    how: "Line up every time the event happens and compare the minutes or games just after with just before. Many events give a clean average effect.",
+    risk: "Teams choose when the event happens, so before and after can differ for other reasons.",
+    riskTest: "Run a placebo: pick random moments that are not events and check they show no effect." },
+  { title: "Pool small samples", text: "Bayesian hierarchical model for thin data.", reach: 2, phrase: "estimated by pooling small samples in a Bayesian hierarchical model",
+    how: "Each team or player has too few events alone, so a hierarchical model lets small groups borrow strength from the whole league while keeping their differences.",
+    risk: "With data this thin, the answer can depend on your starting assumptions (the prior).",
+    riskTest: "Fit the model with two different priors on the first batch of data. If the answer flips, collect more before going further." },
+  { title: "Game theory test", text: "Do players mix their choices as theory predicts?", reach: 2, phrase: "tested against what game theory predicts players should do",
+    how: "Game theory says that if both sides mix their choices well, every option should succeed equally often, and choices should not be predictable from the last one. Test both.",
+    risk: "Too few events per player to compare success rates.",
+    riskTest: "Count events per player in the first matches you code. If most have fewer than 20, pool by team or position." },
+  { title: "Ask the coaches", text: "Interviews, coded into data.", reach: 2, phrase: "built from coded interviews with coaches",
+    how: "Structured interviews, coded into themes with a fixed codebook and compared across clubs or levels. It finds reasons and mechanisms, not effect sizes.",
+    risk: "Coaches tell you what sounds right rather than what they do.",
+    riskTest: "Pair each interview with one match of video and compare what the coach said with what happened." },
 ];
 
 const WILDCARDS: Raw[] = [
@@ -114,6 +158,13 @@ export function combos(deck: DeckCard[], hand: Hand, locked: CardType[], level: 
     else if (type === "wildcard" && !useWild) pools[type] = [null];
     else pools[type] = eligible(deck, type, level);
   }
+  // With question, setting and method all locked there is only one combination left. Rather than deal a
+  // single card, vary the wildcard: the hand as it is first, then the same three cards through each field.
+  const coreLocked = (["question", "setting", "method"] as CardType[]).every((t) => locked.includes(t));
+  if (coreLocked && !locked.includes("wildcard") && level >= 0) {
+    const wild = eligible(deck, "wildcard", Math.max(level, 0));
+    pools.wildcard = [...(useWild ? [] : [null]), ...wild];
+  }
   // every combination, in a fixed shuffled order (seeded by the deal number)
   const all: Combo[] = [];
   for (const q of pools.question) for (const s of pools.setting) for (const m of pools.method) for (const w of pools.wildcard) all.push({ question: q!, setting: s!, method: m!, wildcard: w });
@@ -157,10 +208,21 @@ export function combos(deck: DeckCard[], hand: Hand, locked: CardType[], level: 
 
 /**
  * Mock mode: deal from the hand-written library. An entry qualifies if it uses every locked card and fits
- * the level (same rules as eligible()) and has not been dealt before. When none is left, the deal is
- * smaller (or empty): the sample deck is finite, as v1's was.
+ * the level (same rules as eligible()) and has not been dealt before. When the library runs out, the deal
+ * is topped up by the composer, so a sample deal always has six cards.
  */
-export function mockCombos(deck: DeckCard[], hand: Hand, locked: CardType[], level: number, n: number, dealtKeys: string[]): Combo[] {
+export function mockCombos(deck: DeckCard[], hand: Hand, locked: CardType[], level: number, n: number, dealtKeys: string[], dealtSigs: string[] = [], batch = 0): Combo[] {
+  const scripted = scriptedCombos(deck, hand, locked, level, n, dealtKeys);
+  if (scripted.length >= n) return scripted;
+  // The hand-written library is finite. Top up from the same combinations live mode uses, written by the
+  // composer, so a deal is never short (only a combination already on the pitch is skipped).
+  const sig = (c: Combo) => comboIds(c).join("|");
+  const taken = new Set([...dealtSigs, ...scripted.map(sig)]);
+  const extra = combos(deck, hand, locked, level, n * 4, batch).filter((c) => !taken.has(sig(c)));
+  return [...scripted, ...extra].slice(0, n);
+}
+
+function scriptedCombos(deck: DeckCard[], hand: Hand, locked: CardType[], level: number, n: number, dealtKeys: string[]): Combo[] {
   const byTitle = (type: CardType, title: string | null) => (title ? deck.find((c) => c.type === type && c.title === title) ?? null : null);
   const byId = (id: string | null) => (id ? deck.find((c) => c.id === id) ?? null : null);
   const useWild = level >= 1 || (level === 0 && hand.wildcard !== null);
@@ -212,44 +274,103 @@ export function comboText(c: Combo, k: number): string {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** One research question per question card, asked of a setting. Each reads as a full sentence on its own. */
+const ASK: Record<string, (s: DeckCard) => string> = {
+  "Who decides": (s) => `In ${s.phrase}, who really decides ${s.moment}, and what happens to ${s.outcome} when that person changes`,
+  "What's hidden": (s) => `Is there a pattern in ${s.moment} in ${s.phrase} that the usual statistics miss, and does it predict ${s.outcome}`,
+  "What changes": (s) => `How did ${s.outcome} in ${s.phrase} change after the most recent rule or format change`,
+  "Who's left out": (s) => `Who is missing from the figures on ${s.outcome} in ${s.phrase}, and how would the picture change if they were counted`,
+  "Under pressure": (s) => `Does ${s.moment} in ${s.phrase} change when the score is close near the end`,
+  "What it costs": (s) => `What does ${s.moment} really cost in ${s.phrase}, counted in ${s.outcome}`,
+};
+const ANGLE: Record<string, string> = {
+  "Who decides": "who actually makes the call",
+  "What's hidden": "what the usual statistics miss",
+  "What changes": "what a rule change did",
+  "Who's left out": "who the figures leave out",
+  "Under pressure": "whether pressure changes behaviour",
+  "What it costs": "what the moment really costs",
+};
+
 /** Mock composer: writes an idea card from its cards with no model, so mock mode is still a real research question. */
 export function mockIdeas(list: Combo[], level = 0): IdeasOut {
+  return { ideas: list.map((c, k) => ({ combo: k + 1, ...composeIdea(c, level) })) };
+}
+
+export function composeIdea(c: Combo, level = 0): { title: string; question: string; whyNew: string } {
+  if (c.script) return { title: c.script.title, question: c.script.question, whyNew: c.script.whyNew };
+  const s = { ...c.setting, phrase: c.setting.phrase ?? c.setting.title, moment: c.setting.moment ?? "the key decision", outcome: c.setting.outcome ?? "results" };
+  const short = s.short ?? s.title;
+  const w = c.wildcard;
+  const method = c.method.phrase ?? `tested with ${c.method.title.toLowerCase()}`;
+  const obvious = s.obvious ? `The obvious paper would be ${s.obvious}` : `The obvious paper on ${short} would model results`;
+  if (w?.moment && level >= 2) {
+    // reframe: the question itself is asked through the wildcard (as the live prompt asks at levels 2–3)
+    return {
+      title: `${cap(short)} as ${w.short ?? w.title}`,
+      question: `If ${s.moment} in ${s.phrase} works like ${w.moment}, does it follow the rules ${w.short ?? w.title} would predict, ${method}?`,
+      whyNew: `${obvious}; this one borrows a model from ${w.short ?? w.title} that sports analytics has not used here.`,
+    };
+  }
+  const core = (ASK[c.question.title] ?? ((x: DeckCard) => `${c.question.title}: what can we learn about ${x.moment} in ${x.phrase}`))(s);
+  const lens = w ? `, using ${w.phrase ?? w.title} as the lens` : "";
   return {
-    ideas: list.map((c, k) => {
-      if (c.script) return { combo: k + 1, title: c.script.title, question: c.script.question, whyNew: c.script.whyNew };
-      const s0 = c.setting;
-      if (c.wildcard?.moment && level >= 2) {
-        // reframe: the question itself is asked through the wildcard (as the live prompt asks at levels 2–3)
-        const target = s0.moment ?? "the key decision";
-        return {
-          combo: k + 1,
-          title: `${cap(s0.short ?? s0.title)} as ${c.wildcard.short ?? c.wildcard.title}`,
-          question: `If ${target} in ${s0.phrase ?? s0.title} works like ${c.wildcard.moment}, does ${c.question.title.toLowerCase() === "who decides" ? "the decision-maker" : "the pattern"} behave the way ${c.wildcard.short ?? c.wildcard.title} predicts, ${c.method.phrase ?? "on the evidence"}?`,
-          whyNew: `Nobody has looked at ${s0.short ?? s0.title} through ${c.wildcard.moment}; the obvious paper would just model ${s0.outcome ?? "results"}.`,
-        };
-      }
-      const s = c.setting;
-      const ask = (c.question.phrase ?? `${c.question.title}: {setting}`)
-        .replace("{moment}", s.moment ?? "the key decision")
-        .replace("{outcome}", s.outcome ?? "results")
-        .replace("{setting}", s.phrase ?? s.title);
-      const method = c.method.phrase ?? `tested with ${c.method.title.toLowerCase()}`;
-      const wild = c.wildcard ? `, borrowing ${c.wildcard.phrase ?? c.wildcard.title}` : "";
-      const whyNew = c.wildcard
-        ? `Sports analytics has not used ${c.wildcard.phrase ?? c.wildcard.title} on ${s.short ?? s.title}; most papers stick to football, the NBA, tennis and F1.`
-        : s.reach >= 1
-          ? `${cap(s.short ?? s.title)} is rarely studied; most papers look at football, the NBA, tennis or F1.`
-          : `A known setting, but "${c.question.title.toLowerCase()}" is a new angle on ${s.short ?? s.title}.`;
-      return {
-        combo: k + 1,
-        title: `${c.question.title}: ${s.short ?? s.title}${c.wildcard ? ` × ${c.wildcard.short ?? c.wildcard.title}` : ""}`,
-        question: `${ask}, ${method}${wild}?`,
-        whyNew,
-      };
-    }),
+    title: `${c.question.title}: ${short}${w ? ` × ${w.short ?? w.title}` : ""}`,
+    question: `${core}, ${method}${lens}?`,
+    whyNew: `${obvious}; this one asks ${ANGLE[c.question.title] ?? c.question.title.toLowerCase()}${w ? `, borrowing from ${w.short ?? w.title}` : ""}.`,
   };
 }
 
 /** My essay ideas H1–H7, copied unchanged from the report seed. Nothing here is generated. */
 export const ESSAY_IDEAS = HUMAN_IDEAS.slice(0, 7);
 export { MOCK_BASELINE_RUNS };
+
+// ---------------------------------------------------------------- Round 4–5 helpers (mock mode)
+
+const CARD_ORDER: CardType[] = ["question", "setting", "method", "wildcard"];
+
+/** A sample-deck card looked up by title (ids are made up; only the text and notes matter here). */
+export function rawCard(type: CardType, title: string): DeckCard | null {
+  const r = RAW[type].find((x) => x.title === title);
+  return r ? { ...r, id: `${type[0]}-${title}`, type } : null;
+}
+
+/** The sample-deck cards an idea was built from, by title. Live decks have their own titles, so this may be empty. */
+export function cardsOf(titles: string[]): Partial<Record<CardType, DeckCard>> {
+  const out: Partial<Record<CardType, DeckCard>> = {};
+  for (const t of titles) for (const type of CARD_ORDER) if (!out[type]) {
+    const c = rawCard(type, t);
+    if (c) out[type] = c;
+  }
+  return out;
+}
+
+const SETTING_WORDS: [RegExp, string][] = [
+  [/champions league|ehf/i, "Champions League handball"],
+  [/handball|goalkeeper|7-metre/i, "Singapore handball"],
+  [/netball/i, "Men's netball"],
+  [/wnba|women's basketball/i, "The WNBA"],
+  [/school|pipeline/i, "School sport"],
+  [/amateur|schedul|fixture|hall/i, "Amateur leagues"],
+  [/para-?athlet|classification/i, "Para-athletics"],
+];
+
+/** For an idea of mine (no cards): the sample setting its words point to, if any. */
+export function settingFor(text: string): DeckCard | null {
+  const hit = SETTING_WORDS.find(([re]) => re.test(text));
+  return hit ? rawCard("setting", hit[1]) : null;
+}
+
+/** Mock combo: keep one card's setting and question, take the other's method and wildcard. */
+export function mergeIdea(a: { title: string; question: string; builtFromTitles: string[] }, b: { title: string; question: string; builtFromTitles: string[] }, level = 0): { title: string; question: string; whyNew: string } {
+  const A = cardsOf(a.builtFromTitles);
+  const B = cardsOf(b.builtFromTitles);
+  const setting = A.setting ?? settingFor(`${a.title} ${a.question}`) ?? B.setting ?? settingFor(`${b.title} ${b.question}`) ?? rawCard("setting", SETTINGS[0].title)!;
+  const method = B.method ?? A.method ?? rawCard("method", METHODS[0].title)!;
+  const wildcard = B.wildcard ?? A.wildcard ?? null;
+  let question = A.question ?? B.question ?? rawCard("question", QUESTIONS[0].title)!;
+  const same = (x: Partial<Record<CardType, DeckCard>>) => x.question?.title === question.title && x.setting?.title === setting.title && x.method?.title === method.title && (x.wildcard?.title ?? null) === (wildcard?.title ?? null);
+  if (same(A) || same(B)) question = rawCard("question", QUESTIONS.find((q) => q.title !== question.title && q.title !== B.question?.title)!.title)!;
+  const out = composeIdea({ question, setting, method, wildcard }, Math.min(level, 1));
+  return { title: out.title, question: out.question, whyNew: `Keeps the setting of one card and the method of the other. ${out.whyNew}` };
+}
