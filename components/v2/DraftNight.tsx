@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { maxRound } from "@/lib/v2/rounds.ts";
 import type { RunV2 } from "@/lib/v2/types.ts";
 import type { ScoutPatch } from "@/lib/v2/draft.ts";
+import { nightFileName, readNightFile, toNightFile } from "@/lib/v2/nightFile.ts";
 import { Calibrating, LONG_ACTIONS } from "./bits";
 import { Round1Player } from "./Round1Player";
 import { Round2Deck } from "./Round2Deck";
@@ -77,7 +78,7 @@ async function readReply(res: Response): Promise<{ run?: RunV2; error?: string; 
   } catch {
     if (res.status === 504 || res.status === 502)
       return { error: "That took longer than the server allows, so it stopped. Your night is unchanged: try again (live models are sometimes slow)." };
-    if (res.status === 413) return { error: "This night has grown too large to send. Download your sheet and chatlog, then start a new night." };
+    if (res.status === 413) return { error: "This night has grown too large to send. Save the night to a file, then start a new night." };
     return { error: `Bad response from the server (${res.status}). Your night is unchanged: try again.` };
   }
 }
@@ -97,7 +98,7 @@ export default function DraftNight() {
       localStorage.setItem(KEY, JSON.stringify(r));
     } catch {
       // the browser copy is what survives a reload (server memory does not, on Vercel): say so
-      setError("This browser could not save the night (storage full). Download your sheet and chatlog before reloading.");
+      setError("This browser could not keep a copy of the night (storage full). Use “Save night” to keep it in a file.");
     }
   };
   const persist = useCallback((r: RunV2) => {
@@ -254,6 +255,39 @@ export default function DraftNight() {
     if (loaded && !run && !busy) void act("create");
   }, [loaded, run, busy, act]);
 
+  // ---- save the night to a JSON file, and open one again later
+  const fileInput = useRef<HTMLInputElement>(null);
+  const saveNight = () => {
+    const r = runRef.current;
+    if (!r) return;
+    const url = URL.createObjectURL(new Blob([toNightFile(r)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = nightFileName(r);
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const openNight = async (file: File | undefined) => {
+    if (!file) return;
+    const got = readNightFile(await file.text());
+    if ("error" in got) {
+      setError(got.error);
+      return;
+    }
+    const cur = runRef.current;
+    const started = cur && !cur.sample && (cur.player.confirmedAt || cur.ideas.some((i) => i.source !== "human"));
+    if (started && cur.id !== got.run.id && !confirm("Open this night? The night in this browser is replaced (save it first if you want to keep it)."))
+      return;
+    queue.current = [];
+    failed.current.clear();
+    setScoutError(null);
+    setError(null);
+    save(got.run);
+    setRun(got.run);
+    setView(maxRound(got.run));
+    window.scrollTo({ top: 0 });
+  };
+
   const max = run ? maxRound(run) : 1;
   const go = useCallback((n: number) => {
     setView(n);
@@ -272,13 +306,44 @@ export default function DraftNight() {
             <span className="hidden text-sm text-white/60 sm:inline">Find the sports-analytics paper nobody has written.</span>
           </div>
           <div className="flex items-center gap-3 text-xs text-white/60">
-            {mode ? <span>{mode === "mock" ? "Sample mode (no AI keys)" : "Live models"}</span> : null}
+            {mode ? <span className="hidden sm:inline">{mode === "mock" ? "Sample mode (no AI keys)" : "Live models"}</span> : null}
+            {run ? (
+              <button
+                type="button"
+                className="rounded-md border border-white/20 px-2.5 py-1.5 font-semibold text-white hover:border-white"
+                title="Download this night as a JSON file you can open later"
+                onClick={saveNight}
+              >
+                Save night
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={!!busy}
+              className="rounded-md border border-white/20 px-2.5 py-1.5 font-semibold text-white hover:border-white disabled:opacity-40"
+              title="Open a night saved as a JSON file"
+              onClick={() => fileInput.current?.click()}
+            >
+              Open night
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+              onChange={(e) => {
+                void openNight(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
             {run ? (
               <button
                 type="button"
                 className="rounded-md border border-white/20 px-2.5 py-1.5 font-semibold text-white hover:border-white"
                 onClick={() => {
-                  if (confirm("Start a new draft night? This one is cleared from this browser.")) {
+                  if (confirm("Start a new draft night? This one is cleared from this browser. Use “Save night” first if you want to come back to it.")) {
                     localStorage.removeItem(KEY);
                     void act("create");
                   }
