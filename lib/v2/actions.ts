@@ -12,7 +12,10 @@ const ACTIONS: Record<string, (run: RunV2, p: P) => RunV2 | Promise<RunV2>> = {
   loadSamplePlayer: (r) => E.updatePlayer(r, E.SAMPLE_PLAYER),
   confirmPlayer: (r) => E.confirmPlayer(r),
   reopenPlayer: (r) => E.reopenPlayer(r),
-  dealDeck: (r) => E.dealDeck(r),
+  branchSeed: (r) => E.branchSeed(r),
+  addMyBranch: (r, p) => E.addMyBranch(r, { group: str(p.group), title: str(p.title), text: str(p.text) }),
+  skipBranches: (r) => E.skipBranches(r),
+  dealDeck: (r, p) => E.dealDeck(r, { picked: Array.isArray(p.picked) ? p.picked.filter((x): x is string => typeof x === "string") : undefined }),
   toggleLock: (r, p) => E.toggleLock(r, card(p.type)),
   swapCard: (r, p) => E.swapCard(r, card(p.type)),
   playWildcard: (r, p) => E.playWildcard(r, p.on !== false),
@@ -20,8 +23,12 @@ const ACTIONS: Record<string, (run: RunV2, p: P) => RunV2 | Promise<RunV2>> = {
   goStranger: (r) => E.goStranger(r),
   backToSensible: (r) => E.backToSensible(r),
   loadEssayIdeas: async (r) => E.measure(E.loadEssayIdeas(r)),
-  addMyIdea: async (r, p) => E.measure(E.addMyIdea(r, { title: str(p.title), question: str(p.question), whyNew: str(p.whyNew) })),
-  setMyQuestion: async (r, p) => E.measure(E.setMyQuestion(r, str(p.ideaId), str(p.question), typeof p.whyNew === "string" ? p.whyNew : undefined)),
+  addMyIdea: async (r, p) => E.measure(E.addMyIdea(r, { title: str(p.title), question: str(p.question), method: str(p.method), whyNew: str(p.whyNew) })),
+  setMyQuestion: async (r, p) => {
+    await E.editMyIdea(r, str(p.ideaId), { question: str(p.question), method: typeof p.method === "string" ? p.method : undefined, whyNew: typeof p.whyNew === "string" ? p.whyNew : undefined });
+    if (r.drafted.includes(str(p.ideaId))) await D.updateSpread(r); // the spread meter reads the edited words too
+    return r;
+  },
   confirmPitch: (r) => E.confirmPitch(r),
   reopenPitch: (r) => E.reopenPitch(r),
   draftCard: (r, p) => D.draftCard(r, str(p.ideaId), { scout: p.scout !== false }),

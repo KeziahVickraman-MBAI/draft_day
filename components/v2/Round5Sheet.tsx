@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
 import { SCOUTS } from "@/lib/v2/scouts.ts";
 import { searchedNames, sheetMarkdown, workUrl } from "@/lib/v2/sheet.ts";
-import { Button, Checked, LabelChip, MeterBar, RoundTitle } from "./bits";
+import { Button, Checked, MeterBar, MethodLine, Ratings, RoundTitle } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
 function Part({ n, title, children }: { n?: number; title: string; children: ReactNode }) {
@@ -38,6 +38,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
   const sc = run.scouting[sh.ideaId];
   const lit = sc?.lit;
   const label = run.measure?.points[idea.id]?.label;
+  const topic = run.measure?.basis === "question+method" ? run.measure.topic?.points[idea.id]?.label : undefined;
   const live = sh.lane !== "mock";
   const p = run.player;
   let n = 0;
@@ -64,11 +65,12 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             <span className="font-bold uppercase tracking-[0.16em] text-ink">Draft Day · Reference sheet</span>
             <span>{new Date(sh.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
             <span className="rounded-md bg-wash px-1.5 py-0.5 font-mono font-bold text-ink">{idea.code}</span>
-            {label ? <LabelChip label={label} /> : null}
+            {label ? <Ratings measure={run.measure} id={idea.id} /> : null}
             {run.sample ? <span className="font-semibold">Sample data</span> : null}
           </div>
           <h2 className="mt-3 text-3xl font-extrabold leading-tight sm:text-4xl">{idea.source === "human" ? idea.title : <Checked text={idea.title} />}</h2>
           <p className={`mt-3 text-lg leading-relaxed ${idea.source === "human" ? "mine" : ""}`}>{idea.source === "human" ? idea.question : <Checked text={idea.question} />}</p>
+          <MethodLine idea={idea} className="mt-2" />
         </header>
 
         <div className="mt-6 space-y-5">
@@ -109,7 +111,8 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
             {idea.whyNew ? <p className={idea.source === "human" ? "mine" : ""}>{idea.source === "human" ? idea.whyNew : <Checked text={idea.whyNew} />}</p> : null}
             {label ? (
               <p className="mt-1 text-sm text-muted">
-                On the pitch: <strong className="text-ink">{label}</strong>, {LABEL_MEANING[label].toLowerCase()}.
+                On the pitch: {topic ? <>topic <strong className="text-ink">{topic}</strong>, question </> : null}
+                <strong className="text-ink">{label}</strong>, {LABEL_MEANING[label].toLowerCase()}.
               </p>
             ) : null}
           </Part>
@@ -265,7 +268,7 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
                   );
                 })}
               </ul>
-              <p className="mt-2 text-xs text-muted">Scouts saw only the title and question, asked twice each.</p>
+              <p className="mt-2 text-xs text-muted">Scouts saw {sc.saw ? "the title, question and method" : "only the title and question"}, never who wrote it, asked twice each.</p>
             </Part>
           ) : null}
         </div>

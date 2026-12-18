@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Brief } from "./types.ts";
 
-export type PromptName = "baseline" | "cards" | "prospects" | "proposal" | "scout" | "plan" | "deck" | "idea" | "scout2" | "merge" | "sheet";
+export type PromptName = "baseline" | "cards" | "prospects" | "proposal" | "scout" | "plan" | "deck" | "idea" | "scout2" | "merge" | "sheet" | "branch" | "baseline2";
 
 export interface LoadedPrompt {
   version: string; // file name, e.g. prospects.v1.md

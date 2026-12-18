@@ -45,6 +45,20 @@ export function readNightFile(text: string, now = Date.now()): { run: RunV2 } | 
   for (const i of run.ideas)
     if (!i || typeof i.id !== "string" || typeof i.code !== "string" || !SOURCES.has(i.source as string))
       return { error: "That night has an idea without a valid source label, so it was not opened." };
+  if (run.branches !== undefined) {
+    const b = run.branches;
+    if (!b || typeof b !== "object" || !Array.isArray(b.items)) return { error: "That night has a damaged direction map, so it was not opened." };
+    for (const d of b.items)
+      if (!d || typeof d.id !== "string" || !["court", "player", "field"].includes(d.group) || !["ai-draftday", "human"].includes(d.source as string))
+        return { error: "That night has a direction without a valid source label, so it was not opened." };
+    const known = new Set(b.items.map((d) => d.id));
+    b.picked = Array.isArray(b.picked) ? b.picked.filter((id) => known.has(id)) : [];
+    b.seed = typeof b.seed === "string" ? b.seed : "";
+    b.seedSport = typeof b.seedSport === "string" ? b.seedSport : "";
+  }
+  // a method is text or nothing (nights saved before 18 Dec have none)
+  for (const i of run.ideas) if (i.method !== undefined && typeof i.method !== "string") delete i.method;
+  if (run.measure?.topic && (typeof run.measure.topic !== "object" || !run.measure.topic.points)) delete run.measure.topic;
   const ids = new Set(run.ideas.map((i) => i.id));
   run.deck = Array.isArray(run.deck) ? run.deck : [];
   run.locked = Array.isArray(run.locked) ? run.locked : [];

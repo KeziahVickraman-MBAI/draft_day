@@ -1,6 +1,9 @@
 // Round 4: the four scouts. Each reacts to a pick in one sentence with a low / medium / high meter.
-// Scouts are blind: they see only the idea's title and research question (plus the researcher's time,
+// Scouts are blind: they see the idea's title, research question and method (plus the researcher's time,
 // data access and methods). Never the code, the source, the "why it's new" line or the cards it came from.
+// Every idea gets the same three lines, "Method: not stated" included, so the layout never hints at who wrote it.
+// The content can: until I type methods for my ideas, "not stated" turns up mostly on mine, and scout.v3 lets a
+// missing method count. That is a judgement on what is written, but it is not perfectly source-blind.
 import type { LitWork } from "../types.ts";
 import type { Meter, PlayerCard, ScoutId, ScoutOut } from "./types.ts";
 
@@ -72,9 +75,9 @@ export function scoutContext(p: PlayerCard): string {
   return [`Time: ${p.weeks} weeks`, `Data they can get: ${data}`, `Methods they know: ${p.methods || "not given"}`].join("\n");
 }
 
-/** What a scout is told about the idea: title and question only. */
-export function blindIdea(i: { title: string; question: string }): string {
-  return `Title: ${i.title}\nQuestion: ${i.question}`;
+/** What a scout is told about the idea: title, question and method, in the same format for every idea. */
+export function blindIdea(i: { title: string; question: string; method?: string }): string {
+  return `Title: ${i.title}\nQuestion: ${i.question}\nMethod: ${i.method?.trim() || "not stated"}`;
 }
 
 export function worksText(works: LitWork[]): string {
@@ -103,8 +106,8 @@ const where = (t: string) => WHERE.find(([re]) => re.test(t))?.[1] ?? "this spor
  * A scripted reaction from the idea's own words. `second` is the second try: where the case is genuinely
  * borderline the second try lands one step away, so the sample shows what "Unstable" means.
  */
-export function mockTake(id: ScoutId, idea: { title: string; question: string }, p: PlayerCard, second: boolean, closeness?: { meter: Meter; top?: LitWork } | null): ScoutOut | null {
-  const t = `${idea.title}. ${idea.question}`;
+export function mockTake(id: ScoutId, idea: { title: string; question: string; method?: string }, p: PlayerCard, second: boolean, closeness?: { meter: Meter; top?: LitWork } | null): ScoutOut | null {
+  const t = `${idea.title}. ${idea.question}${idea.method?.trim() ? ` ${idea.method}` : ""}`;
   const w = where(t);
   if (id === "methodologist") {
     if (has(t, /did not change|kept the old rule|before and after/i))

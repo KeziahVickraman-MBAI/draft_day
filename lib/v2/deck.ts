@@ -1,7 +1,7 @@
 // The deck (Round 2): a scripted sample deck for mock mode, the combination logic shared by mock and
 // live modes, and the mock composer that turns a combination into an idea card.
 import { HUMAN_IDEAS, MOCK_BASELINE_RUNS } from "../../config/seed.ts";
-import type { CardType, DeckCard, DeckOut, Hand, IdeasOut } from "./types.ts";
+import type { Branch, BranchOut, CardType, DeckCard, DeckOut, Hand, IdeasOut } from "./types.ts";
 import { SCRIPTED, type ScriptedIdea } from "./scripted.ts";
 
 type Raw = Omit<DeckCard, "id" | "type">;
@@ -91,19 +91,98 @@ const WILDCARDS: Raw[] = [
 
 const RAW: Record<CardType, Raw[]> = { question: QUESTIONS, setting: SETTINGS, method: METHODS, wildcard: WILDCARDS };
 
+// ---------------------------------------------------------------- the divergence map (mock mode)
+// Scripted for the sample player (a handball goalkeeper's "nobody measures how keepers decide"). Directions only:
+// no research questions and no sources. Field directions reuse the wildcard cards above, so a kept field becomes
+// the wildcard in the hand; court and player directions get their own setting card below.
+
+export const SCRIPTED_BRANCHES: BranchOut = {
+  court: [
+    { title: "Water polo goalkeepers", text: "The 5-metre penalty: the keeper must lunge before the shooter shows." },
+    { title: "Beach handball", text: "Spin shots score double, so a wrong guess by the keeper costs more." },
+    { title: "Field hockey corners", text: "A penalty corner: keeper and runners all commit within a second." },
+  ],
+  player: [
+    { title: "The thrower's side", text: "The shooter picks a corner too. Do they read the keeper?" },
+    { title: "Referees on the whistle", text: "A referee's split-second call on contact, made with no replay." },
+    { title: "Youth goalkeepers", text: "Teenage keepers learning to read a throw, with a coach but no data." },
+  ],
+  field: [
+    { title: "Emergency medicine", text: "Triage: read two cues, commit to one call within a second." },
+    { title: "Ecology", text: "Prey that vary their escape route so predators cannot learn it." },
+    { title: "Intelligence analysis", text: "Signal detection: telling a real threat from a feint." },
+  ],
+};
+
+// Setting cards for the scripted court and player directions (kinds of data only, never a named paper).
+const BRANCH_SETTINGS: Raw[] = [
+  { title: "Water polo goalkeepers", text: "", reach: 2, phrase: "water polo penalty shots", moment: "the goalkeeper's lunge at a 5-metre penalty", outcome: "penalty save rates", short: "water polo",
+    obvious: "a shot-placement model for professional water polo",
+    data: ["Broadcast video of international matches, where available", "Published match reports with penalty outcomes"],
+    collect: "Penalty-by-penalty coding from video: who moved first, which side, save or goal." },
+  { title: "Beach handball", text: "", reach: 2, phrase: "beach handball tournaments", moment: "the keeper's read of a spin shot", outcome: "goals per possession", short: "beach handball",
+    obvious: "a descriptive review of scoring in beach handball",
+    data: ["Match video from tournaments that film or stream games", "Official match sheets and results, where published"],
+    collect: "Possession-by-possession coding from video: shot type, keeper move, goal or save." },
+  { title: "Field hockey corners", text: "", reach: 2, phrase: "field hockey penalty corners", moment: "the keeper's and the runners' commit on a penalty corner", outcome: "goals from corners", short: "field hockey",
+    obvious: "a goals-from-corners model built from tracking data",
+    data: ["Broadcast video of league and international matches", "Match reports and results, where published"],
+    collect: "Corner-by-corner coding from video: routine, who moved first, goal or not." },
+  { title: "The thrower's side", text: "", reach: 2, phrase: "7-metre throws, seen from the thrower's side", moment: "the thrower's choice of corner", outcome: "goals from 7-metre throws", short: "the thrower's side",
+    obvious: "a shot-success model for 7-metre throws",
+    data: ["Match video, if clubs or the federation film their games", "Published fixtures and final scores"],
+    collect: "Throw-by-throw coding from video: the thrower's run-up, the corner chosen, save or goal." },
+  { title: "Referees on the whistle", text: "", reach: 2, phrase: "handball referees' split-second calls", moment: "the referee's whistle on a contact", outcome: "two-minute suspensions", short: "referees",
+    obvious: "a home-advantage model of referee decisions",
+    data: ["Published match reports with suspensions by minute", "Match video, where clubs or the federation film games"],
+    collect: "A sample of contacts coded from video: contact, whistle or not, and what was given." },
+  { title: "Youth goalkeepers", text: "", reach: 2, phrase: "youth handball goalkeeping", moment: "a young keeper's choice of when to move", outcome: "save rates by age", short: "youth goalkeepers",
+    obvious: "a talent-identification study of elite youth academies",
+    data: ["Youth league results, if the federation shares them", "Match or training video from clubs that agree to share it"],
+    collect: "Throw-by-throw coding from youth match video, with each club's permission." },
+];
+
 /** The scripted sample deck. Ids are stable within a deal so idea cards can point at them. */
-export function mockDeck(deal: number): DeckOut {
+export function mockDeck(deal: number, picked: Branch[] = []): DeckOut {
   const pick = (t: CardType) => RAW[t].map(({ title, text, reach }) => ({ title, text, reach }));
   void deal;
-  return { question: pick("question"), setting: pick("setting"), method: pick("method"), wildcard: pick("wildcard") };
+  const out: DeckOut = { question: pick("question"), setting: pick("setting"), method: pick("method"), wildcard: pick("wildcard") };
+  for (const b of picked) {
+    const type = b.group === "field" ? "wildcard" : "setting";
+    const at = out[type].findIndex((c) => sameTitle(c.title, b.title));
+    const card = { title: b.title, text: b.text.slice(0, 120), reach: b.group === "field" ? 3 : 2 };
+    if (at >= 0) out[type][at] = { ...out[type][at], text: card.text };
+    else out[type].push(card);
+  }
+  return orderByDirections(out, picked);
+}
+
+const sameTitle = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Cards for the directions I kept come first in their pile, so the first hand starts away from home. Court and
+ * player directions are setting cards; field directions are wildcards. Live models are asked to title those cards
+ * after the direction; a card that does not match simply stays where it was.
+ */
+export function orderByDirections(out: DeckOut, picked: Branch[]): DeckOut {
+  if (!picked.length) return out;
+  const front = (type: "setting" | "wildcard", groups: Branch["group"][]) => {
+    const titles = picked.filter((b) => groups.includes(b.group)).map((b) => b.title);
+    const rank = (c: { title: string }) => {
+      const k = titles.findIndex((t) => sameTitle(t, c.title));
+      return k < 0 ? titles.length : k;
+    };
+    return [...out[type]].sort((a, b) => rank(a) - rank(b)); // stable: unmatched cards keep their order
+  };
+  return { ...out, setting: front("setting", ["court", "player"]), wildcard: front("wildcard", ["field"]) };
 }
 
 /** Turn deck output (mock or model) into cards with ids. Mock composition fields come from the script when titles match. */
 export function toDeck(out: DeckOut, deal: number): DeckCard[] {
   const cards: DeckCard[] = [];
   for (const type of ["question", "setting", "method", "wildcard"] as CardType[]) {
-    out[type].slice(0, 8).forEach((c, i) => {
-      const script = RAW[type].find((r) => r.title === c.title);
+    out[type].slice(0, type === "setting" || type === "wildcard" ? 10 : 8).forEach((c, i) => {
+      const script = [...RAW[type], ...(type === "setting" ? BRANCH_SETTINGS : [])].find((r) => r.title === c.title);
       cards.push({
         ...(script ?? {}),
         id: `${type[0]}${deal}-${i + 1}`,
@@ -297,7 +376,11 @@ export function mockIdeas(list: Combo[], level = 0): IdeasOut {
   return { ideas: list.map((c, k) => ({ combo: k + 1, ...composeIdea(c, level) })) };
 }
 
-export function composeIdea(c: Combo, level = 0): { title: string; question: string; whyNew: string } {
+export function composeIdea(c: Combo, level = 0): { title: string; question: string; method: string; whyNew: string } {
+  return { ...composeText(c, level), method: methodLine(c.method, c.setting) };
+}
+
+function composeText(c: Combo, level = 0): { title: string; question: string; whyNew: string } {
   if (c.script) return { title: c.script.title, question: c.script.question, whyNew: c.script.whyNew };
   const s = { ...c.setting, phrase: c.setting.phrase ?? c.setting.title, moment: c.setting.moment ?? "the key decision", outcome: c.setting.outcome ?? "results" };
   const short = s.short ?? s.title;
@@ -324,6 +407,50 @@ export function composeIdea(c: Combo, level = 0): { title: string; question: str
 /** My essay ideas H1–H7, copied unchanged from the report seed. Nothing here is generated. */
 export const ESSAY_IDEAS = HUMAN_IDEAS.slice(0, 7);
 export { MOCK_BASELINE_RUNS };
+
+/**
+ * Mock mode, baseline.v2: the method line a plain prompt adds to each of its ideas (scripted sample data, written to
+ * sound like the usual answer). v1 keeps MOCK_BASELINE_RUNS without methods.
+ */
+const BASELINE_METHOD: Record<string, string> = {
+  "Match outcome prediction with machine learning": "Train gradient boosting and neural network classifiers on historical match statistics and compare their accuracy with bookmaker odds.",
+  "Expected goals (xG) model": "Fit a logistic regression on shot event data with distance and angle, validated on a held-out season.",
+  "Injury prediction from workload data": "Train a random forest on GPS and training-load data with injury records as the outcome, evaluated by AUC.",
+  "Player tracking with computer vision": "Apply object detection and tracking models to broadcast footage and compare the tracks with optical tracking data.",
+  "Fan sentiment on social media": "Collect tweets during matches, score them with a sentiment model and regress attendance on sentiment.",
+  "Fantasy sports player valuation": "Predict fantasy points with regression and machine learning models on player statistics, then optimise the squad.",
+  "Sports betting market efficiency": "Compare model probabilities with closing odds over several seasons and test a simulated betting strategy.",
+  "Home advantage analysis": "Regress match results on home status with team and season fixed effects across several leagues.",
+  "Player performance rating model": "Build a weighted index of event statistics and validate it against expert ratings.",
+  "Basketball shot selection analytics": "Describe shot location data across NBA seasons and model the trend in three-point attempts.",
+  "Predicting match results with deep learning": "Train a deep neural network on team and player statistics and compare it with baseline models.",
+  "Expected goals and finishing skill": "Compare goals with expected goals per player across seasons and test year-to-year correlation.",
+  "Machine learning for injury risk": "Train classification models on workload and injury history data, evaluated with cross-validation.",
+  "Computer vision for player tracking": "Use deep learning detection and tracking on broadcast video to produce player coordinates.",
+  "Social media sentiment and team performance": "Score social media posts with a sentiment model and correlate the scores with match results.",
+  "Optimising fantasy league selection": "Combine point predictions with integer linear programming under the budget constraint.",
+  "Betting odds and prediction models": "Train regression models on team statistics and backtest them against historical odds.",
+  "Player valuation and transfer fees": "Regress transfer values on performance statistics with gradient boosting and explain them with SHAP.",
+  "Wearable data and athlete performance": "Analyse GPS and heart-rate data over a season with mixed-effects models of fatigue.",
+  "Tennis match outcome prediction": "Train logistic regression and random forest models on rankings and serve statistics.",
+  "Win probability model": "Fit a logistic regression on in-game score, time and possession data, updated play by play.",
+  "xG model for football shots": "Fit a machine learning model on shot features from event data and aggregate it to team level.",
+  "Predicting injuries with GPS workload": "Model acute-to-chronic workload ratios from GPS data with machine learning classifiers.",
+  "Pose estimation for technique analysis": "Apply pose estimation models to training video and compare joint angles with expert benchmarks.",
+  "Fan engagement and sentiment analysis": "Collect social media data, apply sentiment analysis and correlate engagement with league position.",
+  "Fantasy sports and machine learning": "Predict player points with gradient boosting on recent form and fixture difficulty.",
+  "Sports betting and market inefficiency": "Test the favourite-longshot bias in historical odds with regression and a betting simulation.",
+  "Team performance and tactics clustering": "Cluster team tracking features with k-means and relate the clusters to results.",
+  "Player rating with plus-minus models": "Estimate regularised adjusted plus-minus with ridge regression on lineup data.",
+  "Referee decisions and home advantage": "Regress fouls and cards on home status and crowd size, including matches played without crowds.",
+};
+export const MOCK_BASELINE_V2: { title: string; question: string; method: string }[][] = MOCK_BASELINE_RUNS.map((run) => run.map((i) => ({ ...i, method: BASELINE_METHOD[i.title] ?? "" })));
+
+/** Mock mode: the method line of a composed idea, from its method card and setting card. Never used for my ideas. */
+export function methodLine(method: DeckCard, setting: DeckCard): string {
+  const data = (setting.data?.[0] ?? "the published records").replace(/^./, (c) => c.toLowerCase());
+  return `${method.text.replace(/[.?]$/, "")}, using ${data}.`;
+}
 
 // ---------------------------------------------------------------- Round 4–5 helpers (mock mode)
 
@@ -362,7 +489,7 @@ export function settingFor(text: string): DeckCard | null {
 }
 
 /** Mock combo: keep one card's setting and question, take the other's method and wildcard. */
-export function mergeIdea(a: { title: string; question: string; builtFromTitles: string[] }, b: { title: string; question: string; builtFromTitles: string[] }, level = 0): { title: string; question: string; whyNew: string } {
+export function mergeIdea(a: { title: string; question: string; builtFromTitles: string[] }, b: { title: string; question: string; builtFromTitles: string[] }, level = 0): { title: string; question: string; method: string; whyNew: string } {
   const A = cardsOf(a.builtFromTitles);
   const B = cardsOf(b.builtFromTitles);
   const setting = A.setting ?? settingFor(`${a.title} ${a.question}`) ?? B.setting ?? settingFor(`${b.title} ${b.question}`) ?? rawCard("setting", SETTINGS[0].title)!;
@@ -372,5 +499,5 @@ export function mergeIdea(a: { title: string; question: string; builtFromTitles:
   const same = (x: Partial<Record<CardType, DeckCard>>) => x.question?.title === question.title && x.setting?.title === setting.title && x.method?.title === method.title && (x.wildcard?.title ?? null) === (wildcard?.title ?? null);
   if (same(A) || same(B)) question = rawCard("question", QUESTIONS.find((q) => q.title !== question.title && q.title !== B.question?.title)!.title)!;
   const out = composeIdea({ question, setting, method, wildcard }, Math.min(level, 1));
-  return { title: out.title, question: out.question, whyNew: `Keeps the setting of one card and the method of the other. ${out.whyNew}` };
+  return { title: out.title, question: out.question, method: out.method, whyNew: `Keeps the setting of one card and the method of the other. ${out.whyNew}` };
 }

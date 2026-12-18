@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
 import { SCOUTS } from "@/lib/v2/scouts.ts";
 import type { IdeaCard, LitCheck, Scouting } from "@/lib/v2/types.ts";
-import { Ball, Button, Checked, EchoChip, LabelChip, MeterBar, RoundTitle } from "./bits";
+import { Ball, Button, Checked, EchoChip, MeterBar, MethodLine, Ratings, RoundTitle } from "./bits";
 import type { Ctx2 } from "./DraftNight";
 
 const SPREAD = {
@@ -59,7 +59,7 @@ function Literature({ lit }: { lit: LitCheck }) {
 
 function ScoutRows({ sc }: { sc: Scouting }) {
   return (
-    <ul className="mt-3 divide-y divide-hair border-y border-hair" aria-label="What the scouts said (they saw only the title and question)">
+    <ul className="mt-3 divide-y divide-hair border-y border-hair" aria-label="What the scouts said (they saw the title, question and method, never who wrote it)">
       {SCOUTS.map((def) => {
         const t = sc.takes.find((x) => x.scout === def.id);
         if (!t) return null;
@@ -156,12 +156,13 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Pick {slot}</span>
         <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${idea.source === "human" ? "bg-ink text-white" : "bg-accent/10 text-accent"}`}>{idea.code}</span>
-        {place ? <LabelChip label={place.label} low={place.low} /> : null}
+        {place ? <Ratings measure={run.measure} id={idea.id} /> : null}
         {echo ? <EchoChip code={echo} /> : null}
         {final ? <span className="ml-auto rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Final pick</span> : null}
       </div>
       <h3 className="mt-2 text-lg font-bold leading-snug">{idea.source === "human" ? idea.title : <Checked text={idea.title} />}</h3>
       <p className={`mt-1 text-[15px] leading-relaxed ${idea.source === "human" ? "mine" : ""}`}>{idea.source === "human" ? idea.question : <Checked text={idea.question} />}</p>
+      <MethodLine idea={idea} className="mt-1" />
       {idea.mergedFrom ? <p className="mt-1 text-xs font-semibold text-muted">Combo of {idea.mergedFrom.join(" + ")}</p> : null}
 
       {watching ? (
@@ -243,7 +244,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
       <RoundTitle
         round={4}
         title="The draft"
-        lede="Draft three cards into your team: each pick lands at once, and four scouts react in the background, seeing only its title and question, never who wrote it. Drag one pick onto another, or use Combine, to merge them."
+        lede="Draft three cards into your team: each pick lands at once, and four scouts react in the background, seeing its title, research question and method, never who wrote it. Drag one pick onto another, or use Combine, to merge them."
       />
 
       {sp ? (
@@ -288,12 +289,15 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${i.source === "human" ? "bg-ink text-white" : "bg-accent/10 text-accent"}`}>{i.code}</span>
-                  <LabelChip label={m.points[i.id].label} low={m.points[i.id].low} />
+                  <Ratings measure={m} id={i.id} />
                   {run.echoes?.[i.id] ? <EchoChip code={run.echoes[i.id]} /> : null}
                   <span className="font-bold">{i.title}</span>
                 </div>
                 <p className={`mt-1 line-clamp-2 text-sm leading-snug text-muted ${i.source === "human" ? "mine" : ""}`} title={i.question}>
                   {i.question}
+                </p>
+                <p className={`mt-0.5 line-clamp-1 text-xs text-muted ${i.source === "human" && i.method?.trim() ? "mine" : ""}`} title={i.method || undefined}>
+                  Method: {i.method?.trim() || "not stated"}
                 </p>
               </div>
               <Button
@@ -311,7 +315,9 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-muted">Labels: {Object.entries(LABEL_MEANING).map(([l, t]) => `${l}, ${t.toLowerCase()}`).join("; ")}.</p>
+        <p className="mt-2 text-xs text-muted">
+          {m.topic ? "Topic rates the title alone; Question rates the research question and method. " : ""}Labels: {Object.entries(LABEL_MEANING).map(([l, t]) => `${l}, ${t.toLowerCase()}`).join("; ")}.
+        </p>
       </div>
 
       <div className="no-print sticky bottom-3 z-10 mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-hair bg-white/95 p-3 shadow-lg backdrop-blur">

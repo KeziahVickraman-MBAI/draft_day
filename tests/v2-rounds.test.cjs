@@ -30,6 +30,7 @@ test("Round 1–3 gates: nothing moves on without my click", async () => {
   assert.equal(r.body.maxRound, 2);
   assert.equal((await s.act("updatePlayer", { player: { sport: "x" } })).status, 409, "locked once confirmed");
   assert.equal((await s.act("makeIdeas")).status, 409, "no ideas before the deck");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   for (const t of ["question", "setting", "method", "wildcard"]) assert.ok(s.run.deck.filter((c) => c.type === t).length >= 6, `${t} cards dealt`);
   assert.equal(s.run.hand.wildcard, null, "the wildcard is played by choice");
@@ -43,6 +44,7 @@ test("Everyone's pick is a plain prompt with no context, and every call logs its
   const s = await night();
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   await s.act("makeIdeas");
   const plain = s.run.ideas.filter((i) => i.source === "ai-plain");
@@ -63,6 +65,7 @@ test("every idea card is a real research question with a why-new line, a label a
   const s = await night();
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   await s.act("makeIdeas");
   for (const i of s.run.ideas.filter((x) => x.source === "ai-draftday")) {
@@ -86,6 +89,7 @@ test("lock, swap and play a wildcard", async () => {
   const s = await night();
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   const before = s.run.hand.method;
   await s.act("swapCard", { type: "method" });
@@ -108,6 +112,7 @@ test("Go stranger reaches further through the wildcard (three times at most); Ba
   const s = await night();
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   await s.act("makeIdeas");
   for (let level = 1; level <= 3; level++) {
@@ -141,6 +146,7 @@ test("my essay ideas H1–H7 load unchanged and are placed once they have their 
   const s = await night();
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   await s.act("makeIdeas");
   await s.act("loadEssayIdeas");
@@ -182,15 +188,18 @@ test("live path: the idea prompt carries each combination, and a model reply map
   const list = D.combos(run.deck, run.hand, [], 1, 6, 0);
   assert.equal(list.length, 6);
   const p = loadPrompt("idea", { player: E.playerText(run.player), level: "L", weeks: 8, data: "video", combos: list.map((c, k) => D.comboText(c, k + 1)).join("\n\n") });
-  assert.equal(p.version, "idea.v2.md");
+  assert.equal(p.version, "idea.v3.md");
+  assert.match(p.user, /- method: ONE line/, "idea.v3 asks for a method line");
   for (const c of list) for (const t of D.comboTitles(c)) assert.ok(p.user.includes(t), `prompt names the ${t} card`);
   assert.match(p.system, /never rate/i, "the generator is told not to judge");
   // a model reply out of order still lands on the right combination
-  const reply = IdeasOutSchema.parse({ ideas: list.map((_, k) => ({ combo: 6 - k, title: `T${6 - k}`, question: `Q${6 - k}?`, whyNew: `W${6 - k}` })) });
+  // a reply without a method still parses (method defaults to ""), one with a method keeps it
+  const reply = IdeasOutSchema.parse({ ideas: list.map((_, k) => ({ combo: 6 - k, title: `T${6 - k}`, question: `Q${6 - k}?`, ...(k ? { method: `M${6 - k}` } : {}), whyNew: `W${6 - k}` })) });
   E.applyIdeas(run, list, reply, "claude:test");
   const made = run.ideas.filter((i) => i.source === "ai-draftday");
   made.forEach((i, k) => {
     assert.equal(i.title, `T${k + 1}`);
+    assert.equal(i.method, k === 5 ? "" : `M${k + 1}`);
     assert.deepEqual(i.builtFrom, D.comboIds(list[k]));
     assert.equal(i.lane, "claude:test");
   });

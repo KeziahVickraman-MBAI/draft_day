@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { flagUnverified } from "@/lib/citations.ts";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
-import type { CardType, DeckCard, IdeaCard, Label, Meter, Placement } from "@/lib/v2/types.ts";
+import type { CardType, DeckCard, IdeaCard, Label, Measure, Meter, Placement } from "@/lib/v2/types.ts";
 
 export { Button } from "../ui";
 
@@ -24,12 +24,31 @@ const LABEL_STYLE: Record<Label, string> = {
   Uncharted: "bg-accent text-white border-accent",
 };
 
-export function LabelChip({ label, low }: { label: Label; low?: boolean }) {
+export function LabelChip({ label, low, prefix, note }: { label: Label; low?: boolean; prefix?: string; note?: string }) {
   return (
-    <span title={LABEL_MEANING[label]} className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${LABEL_STYLE[label]}`}>
+    <span title={`${prefix ? `${prefix} rating: ` : ""}${LABEL_MEANING[label]}`} className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${LABEL_STYLE[label]}`}>
+      {prefix ? <span className="font-medium opacity-80">{prefix}</span> : null}
       {label}
       {low ? <span className="font-medium opacity-80">· rough guess</span> : null}
+      {note ? <span className="font-medium opacity-80">· {note}</span> : null}
     </span>
+  );
+}
+
+/**
+ * The two ratings side by side: the topic (title alone) and the question (question + method). A night measured before
+ * 18 Dec has only one rating, on title + question, and shows it unlabelled.
+ */
+export function Ratings({ measure, id }: { measure?: Measure; id: string }) {
+  const q = measure?.points[id];
+  if (!q) return null;
+  const t = measure?.topic?.points[id];
+  if (!t || measure?.basis !== "question+method") return <LabelChip label={q.label} low={q.low} />;
+  return (
+    <>
+      <LabelChip prefix="Topic" label={t.label} />
+      <LabelChip prefix="Question" label={q.label} low={q.low} note={q.noMethod ? "no method" : undefined} />
+    </>
   );
 }
 
@@ -106,7 +125,8 @@ export function EchoChip({ code }: { code: string }) {
 }
 
 /** An idea card: label, title, the research question, why it's new, and the cards it came from. */
-export function IdeaView({ idea, place, selected, echo, children, delay = 0 }: { idea: IdeaCard; place?: Placement; selected?: boolean; echo?: string; children?: ReactNode; delay?: number }) {
+export function IdeaView({ idea, measure, selected, echo, children, delay = 0 }: { idea: IdeaCard; measure?: Measure; selected?: boolean; echo?: string; children?: ReactNode; delay?: number }) {
+  const place: Placement | undefined = measure?.points[idea.id];
   const mine = idea.source === "human";
   return (
     <article
@@ -116,12 +136,13 @@ export function IdeaView({ idea, place, selected, echo, children, delay = 0 }: {
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${mine ? "bg-ink text-white" : "bg-accent/10 text-accent"}`}>{idea.code}</span>
-        {place ? <LabelChip label={place.label} low={place.low} /> : <span className="rounded-full border border-dashed border-ink/30 px-2.5 py-0.5 text-xs font-semibold text-muted">not on the pitch yet</span>}
+        {place ? <Ratings measure={measure} id={idea.id} /> : <span className="rounded-full border border-dashed border-ink/30 px-2.5 py-0.5 text-xs font-semibold text-muted">not on the pitch yet</span>}
         {echo ? <EchoChip code={echo} /> : null}
         <span className="ml-auto text-xs text-muted">{mine ? "my idea" : "Draft Day"}</span>
       </div>
       <h3 className="mt-3 text-lg font-bold leading-snug">{mine ? idea.title : <Checked text={idea.title} />}</h3>
       <p className={`mt-2 text-[15px] leading-relaxed ${mine ? "mine" : ""}`}>{mine ? idea.question : <Checked text={idea.question} />}</p>
+      <MethodLine idea={idea} />
       {idea.whyNew ? (
         <p className="mt-3 border-l-2 border-accent pl-3 text-sm leading-snug">
           <span className="font-semibold">Why it's new: </span>
@@ -141,6 +162,18 @@ export function IdeaView({ idea, place, selected, echo, children, delay = 0 }: {
       ) : null}
       {children}
     </article>
+  );
+}
+
+/** How the idea would be answered. Mine is in my words; an empty method says so rather than being filled in. */
+export function MethodLine({ idea, className = "mt-2" }: { idea: IdeaCard; className?: string }) {
+  const mine = idea.source === "human";
+  const m = idea.method?.trim();
+  return (
+    <p className={`${className} text-sm leading-snug`}>
+      <span className="font-semibold">Method: </span>
+      {m ? <span className={mine ? "mine" : "text-muted"}>{mine ? m : <Checked text={m} />}</span> : <span className="text-muted">not stated</span>}
+    </p>
   );
 }
 
@@ -182,6 +215,7 @@ const WAITS: Record<string, string[]> = {
   makeIdeas: ["Shuffling your card combinations", "Asking a plain prompt what everyone else gets", "Calibrating the centre circle", "Measuring how far each card lands"],
   goStranger: ["Reaching for a stranger wildcard", "Writing the new cards", "Measuring how far each card lands"],
   backToSensible: ["Pulling back to your sport and methods", "Writing the new cards", "Measuring how far each card lands"],
+  branchSeed: ["Reading what bugs you", "Branching it into other courts, players and fields", "Drawing the map"],
   dealDeck: ["Shuffling the four piles", "Fitting each card to your player card", "Dealing your hand"],
   mergeCards: ["Combining the two cards", "Placing the combo on the pitch"],
   buildSheet: ["Checking the closest real works", "Writing your reference sheet", "Planning the first weeks"],

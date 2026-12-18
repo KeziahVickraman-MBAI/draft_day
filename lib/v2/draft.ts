@@ -9,7 +9,7 @@ import { flagUnverified } from "../citations.ts";
 import type { LitWork } from "../types.ts";
 import { loadPrompt } from "../prompts.ts";
 import { cardsOf, mergeIdea, rawCard, settingFor } from "./deck.ts";
-import { DRAFT_SIZE, GateError, SAMPLE_PLAYER, addIdea, change, confirmPitch, confirmPlayer, createRun, dealDeck, goStranger, laneFor, loadEssayIdeas, logChat, makeIdeas, measure, playerText, updatePlayer } from "./engine.ts";
+import { DRAFT_SIZE, GateError, SAMPLE_PLAYER, addIdea, branchSeed, change, confirmPitch, confirmPlayer, createRun, dealDeck, goStranger, laneFor, loadEssayIdeas, logChat, makeIdeas, measure, playerText, updatePlayer } from "./engine.ts";
 import { LABEL_MEANING } from "./labels.ts";
 import { SCOUTS, blindIdea, mockTake, scoutContext, worksText } from "./scouts.ts";
 import { MergeOutSchema, ScoutOutSchema, SheetOutSchema, type DeckCard, type IdeaCard, type LitCheck, type Meter, type RunV2, type ScoutOut, type ScoutTake, type Scouting, type SheetOut, type Spread } from "./types.ts";
@@ -168,7 +168,7 @@ export async function scout(run: RunV2, idea: IdeaCard): Promise<boolean> {
     if (!r) continue;
     if (failed && r.entry.note) r.entry.note = r.entry.note.replace("sample data used instead", "nothing was stored");
     const r2 = SCOUTS[Math.floor(k / 2)].id === "reviewer2";
-    logChat(run, r.entry, `blind: the idea's title and question only, plus time, data access and methods${r2 ? `, plus ${lit.works.length} works from the literature search` : ""}`, false);
+    logChat(run, r.entry, `blind: the idea's title, question and method (never its source), plus time, data access and methods${r2 ? `, plus ${lit.works.length} works from the literature search` : ""}`, false);
   }
   if (res.some((r) => r?.fellBack)) {
     run.notices.push(`The scouts could not be reached, so ${idea.code} has no scouting yet. Use "Ask the scouts again" (details in the chatlog).`);
@@ -185,7 +185,7 @@ export async function scout(run: RunV2, idea: IdeaCard): Promise<boolean> {
     const clip = (s: string) => s.trim().slice(0, 280);
     return { scout: def.id, meter: a.data.meter, line: clip(a.data.line), meter2: b.data.meter, line2: clip(b.data.line), unstable: a.data.meter !== b.data.meter };
   });
-  run.scouting[idea.id] = { ideaId: idea.id, takes, lit, lane: lane.id, at: now() };
+  run.scouting[idea.id] = { ideaId: idea.id, takes, lit, lane: lane.id, at: now(), saw: "title+question+method" };
   return true;
 }
 
@@ -313,7 +313,7 @@ export async function mergeCards(run: RunV2, aId: string, bId: string, opts: { s
     timeoutMs: 120_000,
     mock: () => mergeIdea(A, B, level),
   });
-  logChat(run, res.entry, "player card + the two ideas' titles and questions", false);
+  logChat(run, res.entry, "player card + the two ideas' titles, questions and methods", false);
   if (res.fellBack) {
     run.notices.push("The model call failed, so the two cards were not combined. Try again (details in the chatlog).");
     return run;
@@ -323,6 +323,7 @@ export async function mergeCards(run: RunV2, aId: string, bId: string, opts: { s
     lane: lane.id,
     title: res.data.title.slice(0, 120),
     question: res.data.question.slice(0, 500),
+    method: (res.data.method ?? "").trim().slice(0, 400),
     whyNew: res.data.whyNew.slice(0, 300),
     builtFrom: [...new Set([...A.builtFrom, ...B.builtFrom])],
     builtFromTitles: [...new Set([...A.builtFromTitles, ...B.builtFromTitles])],
@@ -418,7 +419,7 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
     lane,
     prompt: loadPrompt("sheet", {
       player: playerText(run.player),
-      idea: `Title: ${idea.title}\nQuestion: ${idea.question}${idea.whyNew ? `\nWhy it's new: ${idea.whyNew}` : ""}`,
+      idea: `Title: ${idea.title}\nQuestion: ${idea.question}\nMethod: ${idea.method?.trim() || "not stated"}${idea.whyNew ? `\nWhy it's new: ${idea.whyNew}` : ""}`,
       label,
       labelMeaning: LABEL_MEANING[label],
       works: scNow.lit.status === "offline" ? "The search could not be run (no literature API answered)." : worksText(scNow.lit.works),
@@ -433,7 +434,7 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
     timeoutMs: Math.max(60_000, Math.min(200_000, 285_000 - (Date.now() - t0))),
     mock: () => mockSheet(run, idea),
   });
-  logChat(run, res.entry, "player card + the final pick (title, question, why it's new) + its label + literature-search works + scout lines", false);
+  logChat(run, res.entry, "player card + the final pick (title, question, method, why it's new) + its question rating + literature-search works + scout lines", false);
   if (res.fellBack) {
     run.notices.push("The model call failed, so the reference sheet was not written. Try again (details in the chatlog).");
     return run;
@@ -532,7 +533,8 @@ export async function sampleNight(): Promise<RunV2> {
   run.lanes = ["mock"];
   run = updatePlayer(run, SAMPLE_PLAYER);
   run = confirmPlayer(run);
-  run = await dealDeck(run);
+  run = await branchSeed(run);
+  run = await dealDeck(run, { picked: run.branches!.items.map((i) => i.id) });
   run = await makeIdeas(run);
   run = await goStranger(run);
   run = loadEssayIdeas(run);

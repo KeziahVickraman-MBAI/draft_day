@@ -59,6 +59,7 @@ export interface IdeaCard {
   lane: string; // "me", "mock", "claude:<model>", "hf:<model>"
   title: string;
   question: string; // one research question in plain English
+  method?: string; // how it would be answered: design, comparison and data in one line (mine: typed by me, never generated; "" or absent = not stated)
   whyNew: string; // why it is not the obvious paper ("" for my seed ideas until I write it)
   builtFrom: string[]; // deck card ids: an idea's origin is always known, never reconstructed
   builtFromTitles: string[]; // the same cards by name, kept even if the deck is re-dealt
@@ -67,6 +68,35 @@ export interface IdeaCard {
   scriptKey?: string; // mock mode: which hand-written idea it is
   mergedFrom?: string[]; // Round 4 combo: the codes of the two cards it was merged from (they stay unchanged)
   createdAt: string;
+}
+
+// ---------- Round 2, step 1: branching the seed ----------
+
+/** The three ways a seed branches: other courts (sports, levels, places), other players (roles, people), distant fields. */
+export type BranchGroup = "court" | "player" | "field";
+export const BRANCH_GROUPS: BranchGroup[] = ["court", "player", "field"];
+export const BRANCH_GROUP_NAME: Record<BranchGroup, string> = { court: "Other courts", player: "Other players", field: "Distant fields" };
+
+/** One direction on the map. Written by a model (ai-draftday) or typed by me (human); never relabelled. */
+export interface Branch {
+  id: string;
+  group: BranchGroup;
+  title: string; // 2–4 words
+  text: string; // one line
+  source: "ai-draftday" | "human";
+}
+
+/** The map: my seed (the thing that bugs me, in my words) and the directions drawn from it. */
+export interface BranchMap {
+  seed: string; // my words, copied from the player card, never rewritten
+  seedSport: string;
+  seedKey: string; // sport + seed at the time of drawing; if the card changes the map is stale
+  items: Branch[];
+  picked: string[]; // direction ids the deck is dealt from
+  lane: string;
+  at: string;
+  confirmedAt?: string; // my click: the deck may be dealt
+  skipped?: boolean; // I dealt from my card alone, without a map
 }
 
 // ---------- Round 4: the draft ----------
@@ -101,6 +131,7 @@ export interface Scouting {
   lit: LitCheck;
   lane: string;
   at: string;
+  saw?: "title+question+method"; // what the scouts were shown (absent: scouted before 18 Dec, title and question only)
 }
 
 export interface Spread {
@@ -142,6 +173,16 @@ export interface Placement {
   angle: number;
   label: Label;
   low?: boolean; // built from fewer than 12 words: the label is a rough guess
+  noMethod?: boolean; // question rating only: the idea states no method, so it was rated on the question alone
+  cuts?: number[]; // question rating only: set when the card was rated on its question alone (its own baseline cuts)
+}
+
+/** One rating: where ideas sit against "Everyone's pick", measured on one kind of text. */
+export interface Rating {
+  mu0: number;
+  sigma0: number;
+  cuts: number[];
+  points: Record<string, Placement>;
 }
 
 export interface Measure {
@@ -152,7 +193,11 @@ export interface Measure {
   mu0: number;
   sigma0: number;
   cuts: number[]; // z cut-offs between the five labels (4 numbers)
-  points: Record<string, Placement>;
+  points: Record<string, Placement>; // the main rating: the question rating from 18 Dec (question + method), title + question before
+  basis?: "question+method"; // absent: a night measured before 18 Dec, rated on title + question
+  topic?: Rating; // the topic rating: the title alone, against the titles of Everyone's pick
+  plainWithMethod?: number; // how many of Everyone's pick came with a method (0 on nights started before 18 Dec)
+  questionOnly?: { mu0: number; sigma0: number; cuts: number[] }; // the baseline for cards rated on their question alone
   computedAt: string;
 }
 
@@ -177,6 +222,7 @@ export interface RunV2 {
   player: PlayerCard;
   deck: DeckCard[];
   deals: number;
+  branches?: BranchMap; // the divergence map drawn after Round 1, before the deck is dealt
   hand?: Hand;
   locked: CardType[];
   level: number; // current strangeness: −1 (sensible) … 3
@@ -210,15 +256,24 @@ export const DeckOutSchema = z.object({
 });
 export type DeckOut = z.infer<typeof DeckOutSchema>;
 
+const BranchItemOut = z.object({ title: z.string(), text: z.string() });
+export const BranchOutSchema = z.object({ court: z.array(BranchItemOut), player: z.array(BranchItemOut), field: z.array(BranchItemOut) });
+export type BranchOut = z.infer<typeof BranchOutSchema>;
+
 export const IdeasOutSchema = z.object({
-  ideas: z.array(z.object({ combo: z.number(), title: z.string(), question: z.string(), whyNew: z.string() })),
+  ideas: z.array(z.object({ combo: z.number(), title: z.string(), question: z.string(), method: z.string().default(""), whyNew: z.string() })),
 });
 export type IdeasOut = z.infer<typeof IdeasOutSchema>;
 
 export const ScoutOutSchema = z.object({ meter: z.enum(["low", "medium", "high"]), line: z.string() });
 export type ScoutOut = z.infer<typeof ScoutOutSchema>;
 
-export const MergeOutSchema = z.object({ title: z.string(), question: z.string(), whyNew: z.string() });
+export const MergeOutSchema = z.object({ title: z.string(), question: z.string(), method: z.string().default(""), whyNew: z.string() });
+
+/** Everyone's pick from baseline.v2: the same plain prompt, each idea with a one-line method. */
+export const BaselineV2OutSchema = z.object({
+  ideas: z.array(z.object({ title: z.string(), question: z.string(), method: z.string().default("") })),
+});
 export type MergeOut = z.infer<typeof MergeOutSchema>;
 
 export const SheetOutSchema = z.object({

@@ -5,9 +5,11 @@
   "proposal": "proposal.v1.md",
   "scout": "scout.v1.md",
   "plan": "plan.v1.md",
-  "deck": "deck.v2.md",
-  "idea": "idea.v2.md",
-  "scout2": "scout.v2.md",
-  "merge": "merge.v2.md",
-  "sheet": "sheet.v3.md"
+  "deck": "deck.v3.md",
+  "idea": "idea.v3.md",
+  "scout2": "scout.v3.md",
+  "merge": "merge.v3.md",
+  "sheet": "sheet.v3.md",
+  "branch": "branch.v1.md",
+  "baseline2": "baseline.v2.md"
 }

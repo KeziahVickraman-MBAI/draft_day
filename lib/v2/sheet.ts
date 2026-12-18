@@ -26,7 +26,7 @@ export function sheetMarkdown(run: RunV2): string {
   const date = new Date(sh.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const lines: string[] = [];
   const list = (xs: string[]) => xs.map((x) => `- ${checked(x)}`);
-  lines.push(`# ${idea.source === "human" ? idea.title : checked(idea.title)}`, "", `**Research question.** ${idea.source === "human" ? idea.question : checked(idea.question)}`, "");
+  lines.push(`# ${idea.source === "human" ? idea.title : checked(idea.title)}`, "", `**Research question.** ${idea.source === "human" ? idea.question : checked(idea.question)}`, "", `**Method.** ${idea.method?.trim() ? (idea.source === "human" ? idea.method.trim() : checked(idea.method.trim())) : "not stated"}`, "");
   lines.push(`*Draft Day reference sheet, ${date}. Idea ${idea.code}${idea.source === "human" ? " (my own idea)" : idea.mergedFrom ? ` (combo of ${idea.mergedFrom.join(" + ")})` : " (dealt by Draft Day)"}.${run.sample ? " Sample data." : ""}*`, "");
   const p = run.player;
   const dataName = { none: "no data yet", video: "video I can code", public: "public stats", club: "club access" } as const;
@@ -40,7 +40,8 @@ export function sheetMarkdown(run: RunV2): string {
   lines.push("");
   lines.push("## Why it's not the obvious paper", "");
   if (idea.whyNew) lines.push(checked(idea.whyNew), "");
-  if (label) lines.push(`On the pitch: **${label}** (${LABEL_MEANING[label].toLowerCase()}).`, "");
+  const topic = run.measure?.basis === "question+method" ? run.measure.topic?.points[idea.id]?.label : undefined;
+  if (label) lines.push(`On the pitch: ${topic ? `topic **${topic}**, question ` : ""}**${label}** (${LABEL_MEANING[label].toLowerCase()}).`, "");
   lines.push("## Closest existing work", "", checked(sh.closestNote), "");
   if (lit?.status === "offline") lines.push("Not checked: most of the literature APIs did not answer. This does not mean nothing close exists.", "");
   else if (!lit?.works.length) lines.push(`The literature search (${(lit?.sources ?? []).filter((x) => x.status !== "offline").map((x) => x.source).join(", ") || "all APIs"}) returned nothing for "${lit?.query ?? ""}".`, "");
@@ -59,7 +60,7 @@ export function sheetMarkdown(run: RunV2): string {
   if (sh.ethics?.length) lines.push("## Ethics and permissions", "", ...list(sh.ethics), "");
   lines.push("## Questions for my supervisor", "", ...list(sh.supervisorQuestions), "");
   if (sc?.takes.length) {
-    lines.push("## What the scouts said (blind: title and question only)", "");
+    lines.push(`## What the scouts said (blind: ${sc.saw ? "title, question and method" : "title and question only"}; never who wrote it)`, "");
     for (const t of sc.takes) {
       const def = SCOUTS.find((s) => s.id === t.scout)!;
       lines.push(`- **${def.name}** (${def.meterName}: ${t.meter ?? "not checked"}${t.unstable ? `, unstable: second try ${t.meter2}` : ""}). ${checked(t.line)}`);

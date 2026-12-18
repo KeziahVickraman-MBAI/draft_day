@@ -20,6 +20,7 @@ async function night() {
   await s.act("create");
   await s.act("loadSamplePlayer");
   await s.act("confirmPlayer");
+  await s.act("skipBranches");
   await s.act("dealDeck");
   return s;
 }
@@ -107,7 +108,7 @@ test("Round 4 gates: draft only after the pitch, three picks at most, final pick
   assert.equal(r.body.maxRound, 4, "the sheet no longer matches a final pick");
 });
 
-test("scouts are blind: title and question only, never the code, source, why-new line or cards", async () => {
+test("scouts are blind: title, question and method only, never the code, source, why-new line or cards", async () => {
   const s = await toDraft();
   const mine = s.run.ideas.find((i) => i.source === "human" && s.run.measure.points[i.id]);
   const ai = s.run.ideas.find((i) => i.source === "ai-draftday");

@@ -66,9 +66,9 @@ export function Round1Player({ ctx }: { ctx: Ctx2 }) {
   const lockIn = async () => {
     if (dirty && !(await act("updatePlayer", { player: p }))) return;
     if (await act("confirmPlayer")) {
-      // go straight to the deck, so the shuffle plays while the cards are written
+      // go straight to Round 2: the map is drawn there, while the waiting screen plays
       go(2);
-      if (!run.deck.length) await act("dealDeck");
+      if (!run.deck.length && !run.branches) await act("branchSeed");
     }
   };
 
@@ -152,7 +152,7 @@ export function Round1Player({ ctx }: { ctx: Ctx2 }) {
                 </Field>
               </div>
               <div className="sm:col-span-2">
-                <Button type="submit" disabled={!complete} busy={busy === "updatePlayer" || busy === "confirmPlayer" || busy === "dealDeck"}>
+                <Button type="submit" disabled={!complete} busy={busy === "updatePlayer" || busy === "confirmPlayer" || busy === "branchSeed"}>
                   Lock in my card and deal
                 </Button>
                 {!complete ? <span className="ml-3 text-sm text-muted">Fill in every answer to lock in.</span> : null}

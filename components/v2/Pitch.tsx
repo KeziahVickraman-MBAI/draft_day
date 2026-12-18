@@ -41,7 +41,7 @@ export function Pitch({ ideas, measure, selectedId, onSelect }: { ideas: IdeaCar
       .filter((i) => measure.points[i.id])
       .map((i) => {
         const p = measure.points[i.id];
-        const r = radiusFor(p.z, LABELS.indexOf(p.label), measure.cuts);
+        const r = radiusFor(p.z, LABELS.indexOf(p.label), p.cuts ?? measure.cuts); // a card rated on its question alone has its own cuts
         const a = even.get(i.id) ?? p.angle;
         return { idea: i, x: W / 2 + r * hx * Math.cos(a), y: H / 2 + r * hy * Math.sin(a), plain: i.source === "ai-plain" };
       });

@@ -27,6 +27,26 @@ export function ideaText(idea: Scorable): string {
   return q && squash(q) !== squash(idea.title) ? `${idea.title}. ${q}` : idea.title;
 }
 
+// v2 (18 Dec) rates two things separately, each against the same kind of text from the plain-prompt ideas:
+//   topic    = the title alone
+//   question = the research question plus the method, without the title
+// ideaText above stays as it is: v1, echoes, the spread meter and the literature thresholds were calibrated on it.
+export const topicText = (idea: { title: string }) => idea.title.trim();
+
+export function questionText(idea: Scorable & { method?: string }): string {
+  const q = (idea.question || "").trim();
+  const m = (idea.method || "").trim();
+  return [q || idea.title.trim(), m].filter(Boolean).join(" ");
+}
+
+/** The research question alone (the title if there is none): how a card without a method, and the baseline it meets, are rated. */
+export function questionOnlyText(idea: Scorable): string {
+  return (idea.question || "").trim() || idea.title.trim();
+}
+
+const words = (s: string) => s.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length;
+export const lowConfidenceQuestion = (idea: Scorable & { method?: string }, withMethod = true) => words(withMethod ? questionText(idea) : questionOnlyText(idea)) < LOW_CONFIDENCE_WORDS;
+
 export function wordCount(idea: Scorable): number {
   return ideaText(idea).split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length;
 }
