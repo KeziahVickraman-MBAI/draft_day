@@ -6,6 +6,7 @@ import { SCOUTS } from "@/lib/v2/scouts.ts";
 import { searchedNames, sheetMarkdown, workUrl } from "@/lib/v2/sheet.ts";
 import { Button, Checked, MeterBar, MethodLine, Ratings, RoundTitle } from "./bits";
 import type { Ctx2 } from "./DraftNight";
+import { Versions } from "./Rework";
 
 function Part({ n, title, children }: { n?: number; title: string; children: ReactNode }) {
   return (
@@ -269,6 +270,11 @@ export function Round5Sheet({ ctx }: { ctx: Ctx2 }) {
                 })}
               </ul>
               <p className="mt-2 text-xs text-muted">Scouts saw {sc.saw ? "the title, question and method" : "only the title and question"}, never who wrote it, asked twice each.</p>
+            </Part>
+          ) : null}
+          {idea.versions?.length ? (
+            <Part n={next()} title={`Versions (this sheet is for v${idea.versions.length + 1})`}>
+              <Versions ctx={ctx} idea={idea} />
             </Part>
           ) : null}
         </div>

@@ -4,7 +4,8 @@
 import { flagUnverified } from "../citations.ts";
 import { formatWork } from "../openalex.ts";
 import { LABEL_MEANING } from "./labels.ts";
-import { SCOUTS } from "./scouts.ts";
+import { SCOUTS, playerText } from "./scouts.ts";
+import { flagText, previousJudged, reworkFlag, scoutShort, versionsOf, whatChanged } from "./versions.ts";
 import type { LitWork } from "../types.ts";
 import type { RunV2 } from "./types.ts";
 
@@ -65,6 +66,20 @@ export function sheetMarkdown(run: RunV2): string {
       const def = SCOUTS.find((s) => s.id === t.scout)!;
       lines.push(`- **${def.name}** (${def.meterName}: ${t.meter ?? "not checked"}${t.unstable ? `, unstable: second try ${t.meter2}` : ""}). ${checked(t.line)}`);
     }
+    lines.push("");
+  }
+  if (idea.versions?.length) {
+    const views = versionsOf(run, idea, playerText(run.player));
+    lines.push(`## Versions (reworked ${views.length - 1} time${views.length > 2 ? "s" : ""}; this sheet is for v${views.length})`, "");
+    views.forEach((v, k) => {
+      const prev = previousJudged(views, k);
+      const f = prev ? reworkFlag(prev, v) : null;
+      const who = idea.source === "human" ? "my words" : v.by === "me" ? "edited by me" : v.by === "model" ? "Draft Day rework" : "dealt by Draft Day";
+      const changed = k > 0 ? whatChanged(views[k - 1], v) : [];
+      const meters = v.scouting ? v.scouting.takes.map((t) => `${scoutShort(t.scout)} ${t.meter ?? "not checked"}`).join(", ") : "not judged";
+      const txt = (x: string) => (idea.source === "human" ? x : checked(x));
+      lines.push(`- **v${v.v}** (${who}${k > 0 ? `; ${changed.length ? `changed the ${changed.join(", ")}` : "same words, judged again"}` : ""}). ${txt(v.question)} Method: ${v.method ? txt(v.method) : "not stated"}. Scouts: ${meters}.${f ? ` **Flag:** ${flagText(f)}` : ""}`);
+    });
     lines.push("");
   }
   lines.push("---", "", `Built from: ${idea.source === "human" ? "my own idea" : idea.builtFromTitles.length ? idea.builtFromTitles.join(", ") : idea.mergedFrom ? `a combo of ${idea.mergedFrom.join(" + ")}` : "Draft Day"}. Written by ${sh.lane === "mock" ? "sample data (no model)" : sh.lane}.`);

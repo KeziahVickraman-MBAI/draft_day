@@ -12,6 +12,7 @@ import { cardsOf, mergeIdea, rawCard, settingFor } from "./deck.ts";
 import { DRAFT_SIZE, GateError, SAMPLE_PLAYER, addIdea, branchSeed, change, confirmPitch, confirmPlayer, createRun, dealDeck, goStranger, laneFor, loadEssayIdeas, logChat, makeIdeas, measure, playerText, updatePlayer } from "./engine.ts";
 import { LABEL_MEANING } from "./labels.ts";
 import { SCOUTS, blindIdea, mockTake, scoutContext, worksText } from "./scouts.ts";
+import { archiveVersion, compareText, versionOf } from "./versions.ts";
 import { MergeOutSchema, ScoutOutSchema, SheetOutSchema, type DeckCard, type IdeaCard, type LitCheck, type Meter, type RunV2, type ScoutOut, type ScoutTake, type Scouting, type SheetOut, type Spread } from "./types.ts";
 
 const now = () => new Date().toISOString();
@@ -185,11 +186,20 @@ export async function scout(run: RunV2, idea: IdeaCard): Promise<boolean> {
     const clip = (s: string) => s.trim().slice(0, 280);
     return { scout: def.id, meter: a.data.meter, line: clip(a.data.line), meter2: b.data.meter, line2: clip(b.data.line), unstable: a.data.meter !== b.data.meter };
   });
-  run.scouting[idea.id] = { ideaId: idea.id, takes, lit, lane: lane.id, at: now(), saw: "title+question+method" };
+  run.scouting[idea.id] = { ideaId: idea.id, takes, lit, lane: lane.id, at: now(), saw: "title+question+method", v: versionOf(idea), shown: blind, context };
   return true;
 }
 
-const meterNote = (run: RunV2, id: string) => {
+/** The log row once the scouts report: their meters, and for a reworked card how they moved against the earlier version. */
+function scoutedRow(run: RunV2, idea: IdeaCard) {
+  const n = versionOf(idea);
+  const cmp = n > 1 ? compareText(run, idea, playerText(run.player)) : "";
+  change(run, `Scouted ${idea.code}${n > 1 ? ` v${n} (rework)` : ""}`, `Scouts: ${meterNote(run, idea.id)}${cmp ? `. ${cmp}` : ""}`);
+}
+
+const JUDGE_AGAIN = "The scouts have already judged this version. Use “Rework” (or judge it again as it is) so their first verdict is kept.";
+
+export const meterNote = (run: RunV2, id: string) => {
   const s = run.scouting[id];
   if (!s) return "not scouted";
   const short = { methodologist: "Methodologist", dataScout: "Data Scout", coach: "Coach", reviewer2: "Reviewer 2" } as const;
@@ -198,7 +208,7 @@ const meterNote = (run: RunV2, id: string) => {
 
 // ---------------------------------------------------------------- the draft
 
-function needPitch(run: RunV2) {
+export function needPitch(run: RunV2) {
   if (!run.player.confirmedAt) throw new GateError("Lock in your player card first.");
   if (!run.pitchConfirmedAt) throw new GateError("Confirm the pitch first (Draft from these).");
 }
@@ -222,6 +232,7 @@ export async function rescout(run: RunV2, ideaId: string): Promise<RunV2> {
   const idea = find(run, ideaId);
   if (!idea || !run.drafted.includes(ideaId)) throw new GateError("Only drafted cards are scouted.");
   const keep = run.scouting[ideaId];
+  if (keep?.takes.length) throw new GateError(JUDGE_AGAIN);
   // keep the literature check unless it was offline; scout() reuses it
   if (keep) run.scouting[ideaId] = { ...keep, takes: [] };
   if (!(await scout(run, idea))) {
@@ -264,14 +275,18 @@ export async function scoutPatch(run: RunV2, ideaId: string, force = false): Pro
   const idea = find(run, ideaId);
   if (!idea || !run.drafted.includes(ideaId)) throw new GateError("Only drafted cards are scouted.");
   const empty = { ideaId, chat: [], log: [], notices: [] };
-  if (run.scouting[ideaId]?.takes.length && !force) return { ...empty, scouting: run.scouting[ideaId] };
+  if (run.scouting[ideaId]?.takes.length) {
+    // a verdict is never overwritten: judging a scouted card again goes through reworkCard, which keeps the old one
+    if (force) throw new GateError(JUDGE_AGAIN);
+    return { ...empty, scouting: run.scouting[ideaId] };
+  }
   const c0 = run.chatlog.length;
   const l0 = run.log.length;
   const n0 = run.notices.length;
   const keep = run.scouting[ideaId];
   if (keep) run.scouting[ideaId] = { ...keep, takes: [] };
   const ok = await scout(run, idea);
-  if (ok) change(run, `Scouted ${idea.code}`, `Scouts: ${meterNote(run, ideaId)}`);
+  if (ok) scoutedRow(run, idea);
   return {
     ideaId,
     ...(ok ? { scouting: run.scouting[ideaId] } : {}),
@@ -407,8 +422,16 @@ export async function buildSheet(run: RunV2): Promise<RunV2> {
     // one more try at the literature check; if it answers now, Reviewer 2 looks again so the sheet and scout agree
     const { lit } = await literature(run, idea);
     if (lit.status !== "offline") {
-      sc.lit = lit;
-      await scout(run, idea);
+      // all four look again with the literature in hand; the first verdict is kept as the earlier version (same words)
+      archiveVersion(run, idea, playerText(run.player));
+      run.scouting[id] = { ...sc, lit, takes: [] };
+      if (await scout(run, idea)) scoutedRow(run, idea);
+      else {
+        // the scouts could not be reached: put the first verdict back as the current one
+        idea.versions!.pop();
+        if (!idea.versions!.length) delete idea.versions;
+        run.scouting[id] = { ...sc, lit };
+      }
     }
   }
   const scNow = run.scouting[id] ?? sc;

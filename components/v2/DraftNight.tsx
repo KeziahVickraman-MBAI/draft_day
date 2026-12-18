@@ -5,6 +5,7 @@ import { maxRound } from "@/lib/v2/rounds.ts";
 import type { RunV2 } from "@/lib/v2/types.ts";
 import type { ScoutPatch } from "@/lib/v2/draft.ts";
 import { nightFileName, readNightFile, toNightFile } from "@/lib/v2/nightFile.ts";
+import { judgedNow } from "@/lib/v2/versions.ts";
 import { Calibrating, LONG_ACTIONS } from "./bits";
 import { Round1Player } from "./Round1Player";
 import { Round2Deck } from "./Round2Deck";
@@ -27,7 +28,7 @@ export interface Ctx2 {
 }
 
 // actions that return at once; the scouts are then asked in the background
-const QUICK_DRAFT = ["draftCard", "mergeCards", "swapDraft"];
+const QUICK_DRAFT = ["draftCard", "mergeCards", "swapDraft", "reworkCard", "retryLiterature"];
 const SCOUT_LANES = 2; // at most two cards scouted at once (each is eight model calls)
 const MAX_SNAPSHOT = 3_500_000; // Vercel refuses request bodies over ~4.5 MB
 
@@ -41,7 +42,10 @@ function keepScouting(server: RunV2, local: RunV2 | null): RunV2 {
   if (!local || local.id !== server.id) return server;
   const out = { ...server, scouting: { ...server.scouting }, literature: { ...server.literature } };
   for (const [id, sc] of Object.entries(local.scouting || {})) {
-    if (!sc.takes.length || !out.ideas.some((i) => i.id === id)) continue;
+    const idea = out.ideas.find((i) => i.id === id);
+    if (!sc.takes.length || !idea) continue;
+    // scouting of an earlier version never lands on a reworked card
+    if (!judgedNow(sc, idea)) continue;
     const theirs = out.scouting[id];
     // the newer scouting wins (a re-scout that landed while this request was in flight is kept)
     if (!theirs?.takes.length || sc.at > theirs.at) {
@@ -140,13 +144,21 @@ export default function DraftNight() {
           const cur = runRef.current;
           // a different night: drop it. A card released meanwhile still keeps its scouting and chatlog rows
           // (the model calls happened, and re-drafting it then costs nothing)
-          if (!cur || cur.id !== snap.id || !cur.ideas.some((i) => i.id === job.id)) return;
+          const curIdea = cur?.ideas.find((i) => i.id === job.id);
+          if (!cur || cur.id !== snap.id || !curIdea) return;
+          // the card was reworked while the scouts looked at the earlier version: keep the chat rows (the calls
+          // happened) but not the verdict, and ask again about the version now on the card
+          const stale = Boolean(patch.scouting) && !judgedNow(patch.scouting!, curIdea);
+          if (stale && !cur.scouting[job.id]?.takes.length) {
+            failed.current.delete(job.id);
+            queue.current.push({ id: job.id, force: false });
+          }
           const next: RunV2 = {
             ...cur,
-            scouting: patch.scouting ? { ...cur.scouting, [job.id]: patch.scouting } : cur.scouting,
+            scouting: patch.scouting && !stale ? { ...cur.scouting, [job.id]: patch.scouting } : cur.scouting,
             literature: patch.literature ? { ...cur.literature, [job.id]: patch.literature } : cur.literature,
             chatlog: [...cur.chatlog, ...patch.chat],
-            log: [...cur.log, ...patch.log],
+            log: stale ? cur.log : [...cur.log, ...patch.log],
             notices: [...cur.notices, ...patch.notices.filter((n) => !cur.notices.includes(n))],
           };
           save(next);

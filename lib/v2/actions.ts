@@ -1,6 +1,7 @@
 // Dispatch table for POST /api/v2. Kept apart from the route so tests can call it.
 import * as D from "./draft.ts";
 import * as E from "./engine.ts";
+import * as R from "./rework.ts";
 import type { CardType, PlayerCard, RunV2 } from "./types.ts";
 
 type P = Record<string, unknown>;
@@ -36,6 +37,8 @@ const ACTIONS: Record<string, (run: RunV2, p: P) => RunV2 | Promise<RunV2>> = {
   rescout: (r, p) => D.rescout(r, str(p.ideaId)),
   swapDraft: (r, p) => D.swapDraft(r, str(p.out), str(p.into), { scout: p.scout !== false }),
   mergeCards: (r, p) => D.mergeCards(r, str(p.a), str(p.b), { scout: p.scout !== false }),
+  reworkCard: (r, p) => R.reworkCard(r, str(p.ideaId), str(p.mode) as R.ReworkMode, { title: p.title, question: p.question, method: p.method, whyNew: p.whyNew }, { scout: p.scout !== false }),
+  retryLiterature: (r, p) => R.retryLiterature(r, str(p.ideaId), { scout: p.scout !== false }),
   setFinalPick: (r, p) => D.setFinalPick(r, str(p.ideaId)),
   buildSheet: (r) => D.buildSheet(r),
   editLog: (r, p) => {
@@ -94,7 +97,7 @@ export async function runAction(body: { action?: string; runId?: string; snapsho
   if (body.action === "create") return save(E.createRun());
   if (body.action === "sampleNight") {
     try {
-      return save(await D.sampleNight());
+      return save(await R.sampleRework(await D.sampleNight()));
     } catch (err) {
       console.error("[draft-day v2] sample night failed:", err instanceof Error ? err.message : err);
       return { status: 500, body: { error: "Could not build the example night." } };

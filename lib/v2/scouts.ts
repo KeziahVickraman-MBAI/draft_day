@@ -75,6 +75,19 @@ export function scoutContext(p: PlayerCard): string {
   return [`Time: ${p.weeks} weeks`, `Data they can get: ${data}`, `Methods they know: ${p.methods || "not given"}`].join("\n");
 }
 
+/** My whole player card in plain lines: the brief every generator shares (scouts see only scoutContext). Pure, so the screens use it too. */
+export function playerText(p: PlayerCard): string {
+  const data = p.data.length ? p.data.map((d) => ({ none: "no data yet", video: "video I can watch and code", public: "public stats", club: "club access" })[d]).join(", ") : "not given";
+  return [
+    `Sport and role: ${p.sport || "(not given)"}`,
+    `Where I play: ${p.place || "(not given)"}`,
+    `Data I can get: ${data}`,
+    `Methods I know: ${p.methods || "(not given)"}`,
+    `One thing that bugs me about the sport: ${p.bug || "(not given)"}`,
+    `Time I have: ${p.weeks} weeks`,
+  ].join("\n");
+}
+
 /** What a scout is told about the idea: title, question and method, in the same format for every idea. */
 export function blindIdea(i: { title: string; question: string; method?: string }): string {
   return `Title: ${i.title}\nQuestion: ${i.question}\nMethod: ${i.method?.trim() || "not stated"}`;

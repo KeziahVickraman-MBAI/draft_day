@@ -218,6 +218,7 @@ const WAITS: Record<string, string[]> = {
   branchSeed: ["Reading what bugs you", "Branching it into other courts, players and fields", "Drawing the map"],
   dealDeck: ["Shuffling the four piles", "Fitting each card to your player card", "Dealing your hand"],
   mergeCards: ["Combining the two cards", "Placing the combo on the pitch"],
+  reworkCard: ["Reading the scouts' notes", "Keeping the earlier version beside the new one", "Placing the new version on the pitch"],
   buildSheet: ["Checking the closest real works", "Writing your reference sheet", "Planning the first weeks"],
   sampleNight: ["Playing a whole night on sample data", "Drafting three cards", "Writing the reference sheet"],
 };

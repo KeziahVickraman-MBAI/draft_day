@@ -4,7 +4,9 @@ import { useState } from "react";
 import { LABEL_MEANING } from "@/lib/v2/labels.ts";
 import { SCOUTS } from "@/lib/v2/scouts.ts";
 import type { IdeaCard, LitCheck, Scouting } from "@/lib/v2/types.ts";
+import { versionOf } from "@/lib/v2/versions.ts";
 import { Ball, Button, Checked, EchoChip, MeterBar, MethodLine, Ratings, RoundTitle } from "./bits";
+import { ReworkPanel, Versions } from "./Rework";
 import type { Ctx2 } from "./DraftNight";
 
 const SPREAD = {
@@ -130,7 +132,9 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
   const watching = ctx.scouting.includes(idea.id);
   const [combining, setCombining] = useState(false);
   const [over, setOver] = useState(false);
+  const [reworking, setReworking] = useState(false);
   const sc = run.scouting[idea.id];
+  const n = versionOf(idea);
   const place = run.measure?.points[idea.id];
   const final = run.finalPick === idea.id;
   const echo = run.echoes?.[idea.id];
@@ -156,6 +160,7 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Pick {slot}</span>
         <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${idea.source === "human" ? "bg-ink text-white" : "bg-accent/10 text-accent"}`}>{idea.code}</span>
+        {n > 1 ? <span className="rounded-md border border-ink/30 px-1.5 py-0.5 font-mono text-xs font-bold" title={`Reworked: version ${n}. Earlier versions are shown below the team.`}>v{n}</span> : null}
         {place ? <Ratings measure={run.measure} id={idea.id} /> : null}
         {echo ? <EchoChip code={echo} /> : null}
         {final ? <span className="ml-auto rounded bg-accent px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Final pick</span> : null}
@@ -170,11 +175,19 @@ function TeamCard({ ctx, idea, slot, team }: { ctx: Ctx2; idea: IdeaCard; slot: 
       ) : sc?.takes.length ? (
         <>
           <ScoutRows sc={sc} />
-          {sc.lit.status === "offline" ? (
-            <Button kind="secondary" className="mt-2" onClick={() => scoutAgain(idea.id)}>
+          {sc.lit.status === "offline" && !reworking ? (
+            <Button kind="secondary" className="mt-2" disabled={busy !== null} onClick={() => act("retryLiterature", { ideaId: idea.id })}>
               Check the literature again
             </Button>
           ) : null}
+          {sc.lit.status === "offline" && !reworking ? <p className="mt-1 text-[11px] text-muted">If the databases answer, all four scouts look again and their first verdict is kept as v{n}.</p> : null}
+          {reworking ? (
+            <ReworkPanel ctx={ctx} idea={idea} onClose={() => setReworking(false)} />
+          ) : (
+            <button type="button" disabled={busy !== null} onClick={() => setReworking(true)} className="mt-3 self-start text-sm font-semibold text-accent underline-offset-2 hover:underline disabled:opacity-40">
+              Rework with the scouts&rsquo; notes
+            </button>
+          )}
         </>
       ) : (
         <div className="mt-3 rounded-xl bg-wash p-3 text-sm">
@@ -238,6 +251,8 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
   const sp = run.spread;
   const byId = (id: string) => run.ideas.find((i) => i.id === id);
   const final = run.finalPick ? byId(run.finalPick) : undefined;
+  // reworked cards, my team first; a released or combined card keeps its history on screen
+  const reworked = [...team, ...run.ideas.filter((i) => !team.includes(i))].filter((i) => i.versions?.length);
 
   return (
     <section>
@@ -281,6 +296,18 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
         )}
       </div>
 
+      {reworked.length ? (
+        <div className="mt-6 rounded-2xl border border-hair p-4">
+          <h3 className="text-lg font-bold">Reworks</h3>
+          <p className="mt-1 text-sm text-muted">
+            Every version stays, with what the scouts said about it. A meter that rises while the scouts saw exactly the same thing is flagged as noise; one that rises while your player card stayed the same gets a check.
+          </p>
+          {reworked.map((t) => (
+            <Versions key={t.id} ctx={ctx} idea={t} />
+          ))}
+        </div>
+      ) : null}
+
       <div className="mt-10">
         <h3 className="text-xl font-bold">On the pitch ({pool.length}), furthest out first</h3>
         <ul className="mt-3 divide-y divide-hair border-y border-hair">
@@ -289,6 +316,7 @@ export function Round4Draft({ ctx }: { ctx: Ctx2 }) {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-bold ${i.source === "human" ? "bg-ink text-white" : "bg-accent/10 text-accent"}`}>{i.code}</span>
+                  {i.versions?.length ? <span className="rounded-md border border-ink/30 px-1.5 py-0.5 font-mono text-xs font-bold" title="Reworked: earlier versions are in the Reworks panel">v{versionOf(i)}</span> : null}
                   <Ratings measure={m} id={i.id} />
                   {run.echoes?.[i.id] ? <EchoChip code={run.echoes[i.id]} /> : null}
                   <span className="font-bold">{i.title}</span>

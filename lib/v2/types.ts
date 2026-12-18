@@ -67,6 +67,8 @@ export interface IdeaCard {
   dealt?: number; // which batch it came in
   scriptKey?: string; // mock mode: which hand-written idea it is
   mergedFrom?: string[]; // Round 4 combo: the codes of the two cards it was merged from (they stay unchanged)
+  by?: VersionAuthor; // who wrote the current words (absent: "first"); "me" on a Draft Day card means I edited it by hand
+  versions?: IdeaVersion[]; // earlier versions after a rework, oldest first (absent: never reworked)
   createdAt: string;
 }
 
@@ -132,6 +134,36 @@ export interface Scouting {
   lane: string;
   at: string;
   saw?: "title+question+method"; // what the scouts were shown (absent: scouted before 18 Dec, title and question only)
+  v?: number; // which version of the idea was judged (absent: version 1); a late reply for an older version is dropped
+  shown?: string; // exactly what the scouts were told about the idea (blindIdea)
+  context?: string; // exactly what they were told about the researcher (scoutContext)
+}
+
+/** Who wrote a version's words. "first": as the card was first made (its source says who); "me": typed by me; "model": a Draft Day rework. */
+export type VersionAuthor = "first" | "me" | "model";
+
+/**
+ * One earlier version of an idea, kept side by side with the current one after a rework (18 Dec). The current version
+ * is the idea card itself plus run.scouting; every earlier one is frozen here with what the scouts made of it.
+ * The idea keeps its code and its source: a rework never relabels it.
+ */
+export interface IdeaVersion {
+  v: number;
+  title: string;
+  question: string;
+  method: string;
+  whyNew: string;
+  by: VersionAuthor;
+  brief: string; // my player card at the time (playerText), to see whether it changed between versions
+  ratings: { topic?: Label; question?: Label; noMethod?: boolean };
+  scouting?: Scouting; // what the scouts said about this version (absent: it was changed before they reported)
+  at: string; // when this version was replaced
+}
+
+/** A rework flag: scout meters rose between two versions. "noise": the scouts saw exactly the same thing. "brief": the words changed, my player card did not. */
+export interface ReworkFlag {
+  kind: "noise" | "brief";
+  scouts: ScoutId[]; // the scouts whose meters rose
 }
 
 export interface Spread {
@@ -269,6 +301,8 @@ export const ScoutOutSchema = z.object({ meter: z.enum(["low", "medium", "high"]
 export type ScoutOut = z.infer<typeof ScoutOutSchema>;
 
 export const MergeOutSchema = z.object({ title: z.string(), question: z.string(), method: z.string().default(""), whyNew: z.string() });
+/** A Draft Day rework of its own card from the scouts' notes: the same four fields. */
+export const ReworkOutSchema = MergeOutSchema;
 
 /** Everyone's pick from baseline.v2: the same plain prompt, each idea with a one-line method. */
 export const BaselineV2OutSchema = z.object({

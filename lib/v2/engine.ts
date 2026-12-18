@@ -10,6 +10,8 @@ import { cutsFor, labelFor } from "./labels.ts";
 import { BRANCH_GROUPS, BaselineV2OutSchema, BranchOutSchema, DeckOutSchema, IdeasOutSchema, type Branch, type BranchGroup, type BranchOut, type IdeasOut, type CardType, type ChatEntryV2, type IdeaCard, type Placement, type PlayerCard, type Rating, type RunV2, type Source } from "./types.ts";
 import { cosineDistance } from "../novelty.ts";
 import { mapIsFresh, seedKeyOf } from "./rounds.ts";
+import { archiveVersion, versionOf } from "./versions.ts";
+import { playerText } from "./scouts.ts";
 export { maxRound, mapIsConfirmed, mapIsFresh, seedKeyOf } from "./rounds.ts";
 
 export class GateError extends Error {}
@@ -42,17 +44,7 @@ export function change(run: RunV2, what: string, effect = "") {
   run.log.push({ at: now(), what, why: "", effect });
 }
 
-export function playerText(p: PlayerCard): string {
-  const data = p.data.length ? p.data.map((d) => ({ none: "no data yet", video: "video I can watch and code", public: "public stats", club: "club access" })[d]).join(", ") : "not given";
-  return [
-    `Sport and role: ${p.sport || "(not given)"}`,
-    `Where I play: ${p.place || "(not given)"}`,
-    `Data I can get: ${data}`,
-    `Methods I know: ${p.methods || "(not given)"}`,
-    `One thing that bugs me about the sport: ${p.bug || "(not given)"}`,
-    `Time I have: ${p.weeks} weeks`,
-  ].join("\n");
-}
+export { playerText };
 
 // ---------------------------------------------------------------- create
 
@@ -477,15 +469,18 @@ function editMine(run: RunV2, ideaId: string, input: { question: string; method?
   const whyNew = typeof input.whyNew === "string" ? input.whyNew.trim().slice(0, 300) : idea.whyNew;
   if (question === idea.question && method === (idea.method ?? "") && whyNew === idea.whyNew) return run;
   const judged = question !== idea.question || method !== (idea.method ?? "");
+  const scouted = judged && Boolean(run.scouting[ideaId]?.takes.length);
+  // the version the scouts judged is kept, side by side with the new one (18 Dec), never deleted
+  if (scouted) archiveVersion(run, idea, playerText(run.player));
   idea.question = question;
   idea.method = method;
   idea.whyNew = whyNew;
+  if (judged) idea.by = "me";
   if (judged && run.scouting[ideaId]) {
     delete run.scouting[ideaId];
-    delete run.literature[ideaId];
     if (run.finalPick === ideaId) run.finalPick = undefined;
     if (run.sheet?.ideaId === ideaId) run.sheet = undefined;
-    run.notices.push(`${idea.code} changed, so its scouting was cleared. Ask the scouts again.`);
+    run.notices.push(scouted ? `${idea.code} changed, so it is now version ${versionOf(idea)}; the scouts' verdict on the earlier version is kept beside it.` : `${idea.code} changed, so its scouting was cleared. Ask the scouts again.`);
   }
   return run;
 }

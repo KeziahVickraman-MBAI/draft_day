@@ -58,6 +58,25 @@ export function readNightFile(text: string, now = Date.now()): { run: RunV2 } | 
   }
   // a method is text or nothing (nights saved before 18 Dec have none)
   for (const i of run.ideas) if (i.method !== undefined && typeof i.method !== "string") delete i.method;
+  // earlier versions after a rework (18 Dec): kept only if each has its words; a damaged scouting on one is dropped
+  for (const i of run.ideas) {
+    if (i.by !== undefined && !["first", "me", "model"].includes(i.by)) delete i.by;
+    if (i.versions === undefined) continue;
+    if (!Array.isArray(i.versions)) {
+      delete i.versions;
+      continue;
+    }
+    i.versions = i.versions.filter((x) => x && typeof x === "object" && typeof x.v === "number" && typeof x.title === "string" && typeof x.question === "string");
+    for (const x of i.versions) {
+      x.method = typeof x.method === "string" ? x.method : "";
+      x.whyNew = typeof x.whyNew === "string" ? x.whyNew : "";
+      x.brief = typeof x.brief === "string" ? x.brief : "";
+      x.by = ["first", "me", "model"].includes(x.by) ? x.by : "first";
+      x.ratings = x.ratings && typeof x.ratings === "object" ? x.ratings : {};
+      if (x.scouting && !Array.isArray((x.scouting as { takes?: unknown }).takes)) delete x.scouting;
+    }
+    if (!i.versions.length) delete i.versions;
+  }
   if (run.measure?.topic && (typeof run.measure.topic !== "object" || !run.measure.topic.points)) delete run.measure.topic;
   const ids = new Set(run.ideas.map((i) => i.id));
   run.deck = Array.isArray(run.deck) ? run.deck : [];

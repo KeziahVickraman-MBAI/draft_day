@@ -43,7 +43,7 @@ function MyWordsForm({ ctx, idea, onClose }: { ctx: Ctx2; idea: IdeaCard; onClos
         Why it&rsquo;s new <span className="font-normal text-muted">(optional)</span>
       </label>
       <input id={`w-${idea.id}`} className={`${input} mine`} value={why} onChange={(e) => setWhy(e.target.value)} />
-      {scouted ? <p className="text-xs text-amber-900">The scouts have seen this card. Changing the question or method clears their notes, and you ask them again.</p> : null}
+      {scouted ? <p className="text-xs text-amber-900">The scouts have seen this card. Changing the question or method starts a new version: their verdict on this one is kept beside it, and they judge the new one.</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" kind="secondary" disabled={q.trim().split(/\s+/).length < 6} busy={ctx.busy === "setMyQuestion"}>
           {waiting ? "Put it on the pitch" : "Save and rate again"}
